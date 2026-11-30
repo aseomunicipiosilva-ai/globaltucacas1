@@ -116,8 +116,8 @@ export default function CajaIngresosMain({ pagos, cajeros, isAdmin, currentUser,
       if (d < s || d > e) return false;
       // Para debitos: det.cajero. Para transferencias conciliadas: det.analista o det.cajero
       const cajero = det.cajero || det.analista || '';
-      if (!isAdmin && cajero !== currentUser) return false;
-      if (isAdmin && selectedCajas.length > 0 && !selectedCajas.includes(cajero)) return false;
+      if (!isAdmin && !matchCajero(cajero, currentUser)) return false;
+      if (isAdmin && selectedCajas.length > 0 && !selectedCajas.some(sc => matchCajero(cajero, sc))) return false;
       if (subTipo === 'Ingresos por Banco' && bancFilter) {
         const bd = det.banco_destino || det.banco_receptor || '';
         if (bd !== bancFilter) return false;
@@ -264,7 +264,7 @@ export default function CajaIngresosMain({ pagos, cajeros, isAdmin, currentUser,
     try {
       setShowReport(true);
       await new Promise(r => setTimeout(r, 400));
-      generarCorteCajaPDF(pagosFiltrados, contribuyentes, fechaInicio, fechaFin, tasaEuro);
+      generarCorteCajaPDF(pagosFiltrados, contribuyentes, fechaInicio, fechaFin, tasaEuro, cajeroLabel);
       setCajaCerrada(true);
     } catch (e) {
       alert('Error al cerrar caja: ' + (e as Error).message);

@@ -1,4 +1,4 @@
-﻿import jsPDF from 'jspdf';
+import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { logos } from '@/lib/logosBase64';
 
@@ -163,17 +163,27 @@ export const generarCorteCajaPDF = (
   drawSubTable(
     "TRANSACCIONES CON TARJETA DE DEBITO", 
     debitos, 
-    ["FECHA/HORA", "CAJERO", "CONTRIBUYENTE", "BANCO", "APROB", "MONTO"],
-    (p, c) => [
-      new Date(p.created_at).toLocaleString('es-VE', {hour12: false, day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}),
-      p.tipo.substring(0,3).toUpperCase(),
-      (c.Contribuyente || p.identidad).substring(0,35), // Truncate
-      p.factura_ref || p.referencia || 'N/A', // O recibo
-      p.banco_origen || 'N/A',
-      p.referencia || 'N/A',
-      '0390', // Default lote or from data
-      parseFloat(p.monto).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    ],
+    ["FECHA/HORA", "CAJERO", "CONTRIBUYENTE", "RECIBO", "BANCO", "APROB", "MONTO Bs."],
+    (p, c) => {
+      let det: any = {};
+      try { det = (typeof p.detalles === 'string' ? JSON.parse(p.detalles) : p.detalles) || {}; } catch(e) {}
+      const recs: string[] = det.recibos || [];
+      const cajeroStr = (det.cajero || 'N/A').substring(0, 15);
+      const contribStr = ((c && c.Contribuyente) || p.contribuyente || p.identidad || '').substring(0, 32);
+      const reciboStr = recs[0] || p.factura_ref || p.referencia || 'N/A';
+      const bancoStr = (p.banco || det.banco || 'Debito').substring(0, 15);
+      const aprobStr = det.aprobacion || p.referencia || 'N/A';
+      const montoNum = parseFloat(p.monto || '0') || 0;
+      return [
+        new Date(p.created_at).toLocaleString('es-VE', {hour12: false, day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}),
+        cajeroStr,
+        contribStr,
+        reciboStr,
+        bancoStr,
+        aprobStr,
+        montoNum.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      ];
+    },
     totalDebito,
     "Total Debito:"
   );
@@ -212,11 +222,13 @@ export const generarCorteCajaPDF = (
       let det: any = {};
       try { det = (typeof p.detalles === 'string' ? JSON.parse(p.detalles) : p.detalles) || {}; } catch(e) {}
       const cajeroStr = (det.cajero || 'N/A').substring(0, 15);
+      const tipoStr = (p.tipo || 'SF').substring(0, 3).toUpperCase();
+      const contribStr = ((c && c.Contribuyente) || p.contribuyente || p.identidad || '').substring(0, 35);
       return [
         new Date(p.created_at).toLocaleString('es-VE', {hour12: false, day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}),
-        p.tipo.substring(0,3).toUpperCase(),
+        tipoStr,
         cajeroStr,
-        (c.Contribuyente || p.identidad).substring(0,35),
+        contribStr,
         p.factura_ref || p.referencia || 'N/A',
         parseFloat(p.monto).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
       ];
