@@ -66,7 +66,10 @@ export default function TrabajadoresPage() {
   const [formData, setFormData] = useState<any>(null);
 
   const handleEdit = (trabajador: any) => {
-    setFormData({ ...trabajador });
+    setFormData({
+      ...trabajador,
+      meta_mensual: trabajador.meta_mensual ?? trabajador.permisos?.meta_mensual ?? 0
+    });
     setIsEditing(true);
     setErrorMsg('');
     setSuccessMsg('');
@@ -122,8 +125,10 @@ export default function TrabajadoresPage() {
         rol: formData.rol,
         estado: formData.estado,
         letra: formData.letra ? formData.letra.toUpperCase() : '',
-        meta_mensual: Number(formData.meta_mensual || 0),
-        permisos: formData.permisos
+        permisos: {
+          ...formData.permisos,
+          meta_mensual: Number(formData.meta_mensual || 0)
+        }
       };
       // Solo sobreescribir clave si fue escrita/ingresada, o si es nuevo registro
       if (formData.clave && String(formData.clave).trim()) {
@@ -282,13 +287,16 @@ export default function TrabajadoresPage() {
     { key: 'letra', header: 'Letra', render: (row: any) => (
       <span className="font-bold text-slate-700">{row.letra || '-'}</span>
     )},
-    { key: 'meta_mensual', header: 'Meta Mensual', render: (row: any) => (
-      <span className="font-mono font-bold text-emerald-700">
-        {row.meta_mensual > 0 
-          ? `Bs. ${Number(row.meta_mensual).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` 
-          : 'Sin meta'}
-      </span>
-    )},
+    { key: 'meta_mensual', header: 'Meta Mensual', render: (row: any) => {
+      const meta = Number(row.meta_mensual ?? row.permisos?.meta_mensual ?? 0);
+      return (
+        <span className="font-mono font-bold text-emerald-700">
+          {meta > 0 
+            ? `Bs. ${meta.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` 
+            : 'Sin meta'}
+        </span>
+      );
+    }},
     { key: 'rol', header: 'Rol', render: (row: any) => (
       <span className={`px-2 py-1 rounded text-xs font-semibold ${row.rol === 'Administrador' ? 'bg-purple-100 text-purple-700' : 'bg-blue-100 text-blue-700'}`}>
         {row.rol}
