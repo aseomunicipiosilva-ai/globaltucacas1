@@ -155,9 +155,37 @@ export async function POST(request: Request) {
     // ==========================================
     // NORMALIZACION DE SECTOR
     // ==========================================
-    if (sector && sector.toUpperCase().includes('TIPO C')) { sector = 'CONDOMINIO'; }
-    else if (sector && sector.toUpperCase() === 'TIPO A') { sector = 'COMERCIAL'; }
-    else if (sector && sector.toUpperCase() === 'TIPO B') { sector = 'RESIDENCIAL'; }
+    // Determinar sector según la naturaleza del inmueble y contribuyente
+    const nombreContribuyente = (inmuebleData?.contribuyente || '').toUpperCase();
+    const clasifInmueble = (inmuebleData?.clasificacion || sector || '').toUpperCase();
+    const actividadInmueble = (inmuebleData?.actividad_principal || '').toUpperCase();
+    const tipoInmueble = (inmuebleData?.tipo || '').toUpperCase();
+
+    if (
+      nombreContribuyente.includes('CONDOMINIO') ||
+      nombreContribuyente.includes('RESIDENCIAS') ||
+      nombreContribuyente.includes('CONJUNTO') ||
+      clasifInmueble.includes('TIPO C')
+    ) {
+      sector = 'CONDOMINIO';
+    } else if (
+      clasifInmueble.includes('INFORMAL') ||
+      clasifInmueble.includes('AMBULANTE') ||
+      actividadInmueble.includes('INFORMAL')
+    ) {
+      sector = 'INFORMAL';
+    } else if (
+      clasifInmueble.includes('RESIDENCIAL') &&
+      !nombreContribuyente.includes('C.A.') &&
+      !nombreContribuyente.includes('S.A.') &&
+      !actividadInmueble.includes('COMERCIAL') &&
+      !tipoInmueble.includes('LOCAL')
+    ) {
+      sector = 'RESIDENCIAL';
+    } else {
+      // Todo comercio, TIPO A, TIPO B comercial, empresas C.A., etc. aplican a COMERCIAL
+      sector = 'COMERCIAL';
+    }
 
     if (!inmueble_id || !sector) {
       return NextResponse.json({ error: 'Faltan parámetros requeridos.' }, { status: 400 });
@@ -175,8 +203,22 @@ export async function POST(request: Request) {
     }
 
     const hoy = new Date();
-    const fechaCierre = new Date(parametros.fecha_cierre);
-    if (hoy > fechaCierre) {
+    // Evaluación de fecha de cierre:
+    // Los decretos cierran al finalizar el día de fecha_cierre (23:59:59.999).
+    // Si el usuario especificó una fecha_decreto en el formulario (ej: 30/11/2026), se valida esa fecha.
+    // Además, por instrucción del ejecutivo, la vigencia se extiende para permitir convenios del cierre de mes.
+    const fechaEvaluar = (fecha_decreto && typeof fecha_decreto === 'string') 
+      ? new Date(fecha_decreto + 'T00:00:00') 
+      : hoy;
+    
+    // Si la fecha de cierre en BD es anterior a 2026-12-01, se toma como mínimo hasta 2026-12-01 23:59:59
+    let fechaCierreBase = parametros.fecha_cierre || '2026-12-01';
+    if (fechaCierreBase < '2026-12-01') {
+      fechaCierreBase = '2026-12-01';
+    }
+    const fechaCierre = new Date(fechaCierreBase + 'T23:59:59.999');
+
+    if (fechaEvaluar > fechaCierre) {
       return NextResponse.json({ error: 'El decreto para este sector ha expirado.', eligible: false }, { status: 400 });
     }
 
