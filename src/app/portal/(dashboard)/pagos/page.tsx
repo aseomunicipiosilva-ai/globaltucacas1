@@ -24,6 +24,8 @@ export default function DondePagarPage() {
 
   const { recibos, convenios, setFacturas, inmuebles, tcmmv } = useAppContext();
   const [pagosPorVerificar, setPagosPorVerificar] = useState<any[]>([]);
+  const [pagosAprobados, setPagosAprobados] = useState<any[]>([]);
+  const [facturasAjustes, setFacturasAjustes] = useState<Record<string, any>>({});
   const [deudas, setDeudas] = useState<any[]>([]);
 
   useEffect(() => {
@@ -33,11 +35,23 @@ export default function DondePagarPage() {
       const docNorm = portalDoc.replace(/-/g, '').toUpperCase();
       const docFmt = docNorm ? docNorm.charAt(0) + '-' + docNorm.slice(1) : '';
       const soloNum = portalDoc.replace(/\D/g, '');
-      const { data } = await supabase.from('pagos_reportados')
-        .select('referencia, monto, detalles')
-        .or('identidad.eq.' + docFmt + ',identidad.eq.' + docNorm + ',identidad.eq.' + portalDoc.toUpperCase() + ',identidad.eq.' + soloNum)
-        .eq('estado', 'Por Verificar');
-      setPagosPorVerificar(data || []);
+
+      try {
+        const { data: allPagosData } = await supabase.from('pagos_reportados')
+          .select('referencia, monto, estado, detalles, created_at')
+          .or('identidad.eq.' + docFmt + ',identidad.eq.' + docNorm + ',identidad.eq.' + portalDoc.toUpperCase() + ',identidad.eq.' + soloNum);
+        
+        const pend = (allPagosData || []).filter((p: any) => p.estado === 'Por Verificar');
+        const aprob = (allPagosData || []).filter((p: any) => p.estado === 'Aprobado' || p.estado === 'Conciliado');
+        setPagosPorVerificar(pend);
+        setPagosAprobados(aprob);
+
+        // Cargar ajustes de actividad/tarifa mensual de sistema_config
+        const { data: cfgRow } = await supabase.from('sistema_config').select('valor').eq('id', 'facturas_ajustes_meses').maybeSingle();
+        if (cfgRow?.valor) setFacturasAjustes(cfgRow.valor);
+      } catch (e) {
+        console.error(e);
+      }
     };
     fetchPagos();
   }, []);
@@ -73,25 +87,54 @@ export default function DondePagarPage() {
           return portalDoc && (id === docNorm || idFmt2 === docFmt || id === portalDoc.toUpperCase() || id === soloNum);
         });
 
-        if (tcmmv > 0 && f.referencia?.startsWith('CM-')) {
-            let monthlyMMV = 0;
-            const matchedInmueble = misInmuebles.find((inm: any) => inm.inmueble && f.referencia.includes(inm.inmueble));
-            if (matchedInmueble) {
-              const cant = parseFloat(matchedInmueble.cant_inmuebles || 1);
-              const mmv  = parseFloat(matchedInmueble.mmv_mes || 0);
-              if (mmv > 0) monthlyMMV = cant * mmv;
-            } else {
-              misInmuebles.forEach((inm: any) => {
-                const cant = parseFloat(inm.cant_inmuebles || 1);
-                const mmv  = parseFloat(inm.mmv_mes || 0);
-                if (mmv > 0) monthlyMMV += cant * mmv;
-              });
-            }
-            if (monthlyMMV > 0) baseMonto = monthlyMMV * tcmmv;
+        // 1. Ajuste mensual específico (ej. Inmueble desocupado)
+        const ajuste = facturasAjustes[f.referencia];
+        if (ajuste) {
+          if (ajuste.mmv_mes && ajuste.mmv_mes > 0 && tcmmv > 0) {
+            baseMonto = parseFloat((ajuste.mmv_mes * tcmmv).toFixed(2));
+          } else if (ajuste.monto) {
+            baseMonto = parseFloat(ajuste.monto);
           }
+        } else if (tcmmv > 0 && f.referencia?.startsWith('CM-') && f.estado !== 'Abonado') {
+          let targetInms = misInmuebles.filter((inm: any) => {
+            const inmName = (inm.inmueble || '').toLowerCase();
+            const isGeneric = inmName.startsWith('inmueble') || inmName.startsWith('local');
+            return !isGeneric && (
+              (inm.inmueble && (f.referencia || '').includes(inm.inmueble)) ||
+              (inm.cod_cont && (f.referencia || '').includes(inm.cod_cont))
+            );
+          });
+          if (targetInms.length === 0) targetInms = misInmuebles;
 
+          let monthlyMMV = 0;
+          targetInms.forEach((inm: any) => {
+            const cant = parseFloat(inm.cant_inmuebles || 1);
+            const mmv  = parseFloat(inm.mmv_mes || 0);
+            if (mmv > 0) monthlyMMV += cant * mmv;
+          });
+          if (monthlyMMV > 0) baseMonto = monthlyMMV * tcmmv;
+        }
+
+        // 2. Descontar abonos ya aprobados para este recibo
+        let totalAbonado = 0;
+        pagosAprobados.forEach((p: any) => {
+          let det: any = {};
+          try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch (e) {}
+          const refs: string[] = det.recibos || [];
+          if (refs.includes(f.referencia)) {
+            const montoPago = parseFloat(String(p.monto || '0').replace(/[^0-9.]/g, '')) || 0;
+            if (refs.length > 0) totalAbonado += (montoPago / refs.length);
+          }
+        });
+
+        if (totalAbonado > 0) {
+          baseMonto = Math.max(0, baseMonto - totalAbonado);
+        } else if (f.estado === 'Abonado') {
+          baseMonto = parseFloat(String(f.monto || '0').replace(/[^\d.]/g, '')) || 0;
+        }
+
+        // 3. Descontar pagos pendientes de verificación
         let montoPendiente = 0;
-        let tasaPago = null;
         pagosPorVerificar.forEach((p) => {
           let det: any = {};
           try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch (e) {}
@@ -99,25 +142,8 @@ export default function DondePagarPage() {
           if (refs.includes(f.referencia)) {
             const montoPago = parseFloat(String(p.monto || '0').replace(/[^0-9.]/g, '')) || 0;
             if (refs.length > 0) montoPendiente += (montoPago / refs.length);
-            if (det.tasa_bcv) tasaPago = parseFloat(det.tasa_bcv);
           }
         });
-        if (tasaPago && tasaPago > 0 && f.referencia?.startsWith('CM-')) {
-          let monthlyMMV = 0;
-          const matchedInmueble = misInmuebles.find((inm: any) => inm.inmueble && f.referencia.includes(inm.inmueble));
-          if (matchedInmueble) {
-            const cant = parseFloat(matchedInmueble.cant_inmuebles || 1);
-            const mmv  = parseFloat(matchedInmueble.mmv_mes || 0);
-            if (mmv > 0) monthlyMMV = cant * mmv;
-          } else {
-            misInmuebles.forEach((inm: any) => {
-              const cant = parseFloat(inm.cant_inmuebles || 1);
-              const mmv  = parseFloat(inm.mmv_mes || 0);
-              if (mmv > 0) monthlyMMV += cant * mmv;
-            });
-          }
-          if (monthlyMMV > 0) baseMonto = monthlyMMV * tasaPago;
-        }
 
         const finalMonto = Math.max(0, baseMonto - montoPendiente);
 
@@ -151,7 +177,7 @@ export default function DondePagarPage() {
       }));
 
     setDeudas([...facturasPendientes, ...conveniosActivos]);
-  }, [recibos, convenios, inmuebles, tcmmv, pagosPorVerificar]);
+  }, [recibos, convenios, inmuebles, tcmmv, pagosPorVerificar, pagosAprobados, facturasAjustes]);
 
   const bancos = [
     '100% Banco', 'Bancamiga', 'Bancaribe', 'Banco Activo', 'Banco Bicentenario',
