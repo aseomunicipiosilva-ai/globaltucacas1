@@ -754,8 +754,8 @@ export default function CorreosPage() {
 
                       <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-[11px]">
                         <p className="font-bold text-slate-800">DATOS BANCARIOS OFICIALES:</p>
-                        <p><strong>Banco:</strong> BANCARIBE • <strong>Cta:</strong> 0114-0158-19-1580047466</p>
-                        <p><strong>A Nombre:</strong> GLOBAL GREEN C.A. • <strong>RIF:</strong> J-503461280 • <strong>Pago Móvil:</strong> 0424-4045186</p>
+                        <p><strong>Banco:</strong> BANESCO (0134) • <strong>Cta:</strong> 0134-0415-14-4151031715</p>
+                        <p><strong>A Nombre:</strong> Instituto Socialista Municipal para el Ambiente (I.S.M.A) • <strong>RIF:</strong> G-200076739</p>
                       </div>
 
                       <div className="text-center pt-2">
@@ -784,8 +784,8 @@ export default function CorreosPage() {
 
                       <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-[11px]">
                         <p className="font-bold text-slate-800">CUENTAS DE RECAUDACIÓN AUTORIZADAS:</p>
-                        <p><strong>Banco:</strong> BANCARIBE • <strong>Cta:</strong> 0114-0158-19-1580047466</p>
-                        <p><strong>Titular:</strong> GLOBAL GREEN C.A. • <strong>RIF:</strong> J-503461280</p>
+                        <p><strong>Banco:</strong> BANESCO (0134) • <strong>Cta:</strong> 0134-0415-14-4151031715</p>
+                        <p><strong>Titular:</strong> Instituto Socialista Municipal para el Ambiente (I.S.M.A) • <strong>RIF:</strong> G-200076739</p>
                       </div>
 
                       <div className="text-center pt-2">

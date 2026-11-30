@@ -107,12 +107,12 @@ export const EMAIL_TEMPLATES: EmailTemplate[] = [
                 <tr>
                   <td>
                     <p style="margin:0 0 6px 0;font-weight:bold;color:#0f172a;font-size:13px;">
-                      DATOS BANCARIOS OFICIALES PARA TRANSFERENCIA Y PAGO MÓVIL:
+                      DATOS BANCARIOS OFICIALES PARA TRANSFERENCIAS:
                     </p>
-                    <p style="margin:0 0 3px 0;"><strong>Banco:</strong> BANCARIBE</p>
-                    <p style="margin:0 0 3px 0;"><strong>Cuenta Corriente:</strong> 0114-0158-19-1580047466</p>
-                    <p style="margin:0 0 3px 0;"><strong>A Nombre de:</strong> GLOBAL GREEN C.A.</p>
-                    <p style="margin:0;"><strong>RIF:</strong> J-503461280 • <strong>Pago Móvil:</strong> 0424-4045186</p>
+                    <p style="margin:0 0 3px 0;"><strong>Banco:</strong> BANESCO (0134)</p>
+                    <p style="margin:0 0 3px 0;"><strong>Cuenta Corriente:</strong> 0134-0415-14-4151031715</p>
+                    <p style="margin:0 0 3px 0;"><strong>A Nombre de:</strong> Instituto Socialista Municipal para el Ambiente (I.S.M.A)</p>
+                    <p style="margin:0;"><strong>RIF:</strong> G-200076739</p>
                   </td>
                 </tr>
               </table>
@@ -182,10 +182,10 @@ export const EMAIL_TEMPLATES: EmailTemplate[] = [
                     <p style="margin:0 0 6px 0;font-weight:bold;color:#0f172a;font-size:13px;">
                       CUENTAS DE RECAUDACIÓN AUTORIZADAS:
                     </p>
-                    <p style="margin:0 0 3px 0;"><strong>Banco:</strong> BANCARIBE (Cta. Corriente)</p>
-                    <p style="margin:0 0 3px 0;"><strong>Número:</strong> 0114-0158-19-1580047466</p>
-                    <p style="margin:0 0 3px 0;"><strong>Titular:</strong> GLOBAL GREEN C.A. • <strong>RIF:</strong> J-503461280</p>
-                    <p style="margin:0;"><strong>Pago Móvil:</strong> 0424-4045186 (Bancaribe / J-503461280)</p>
+                    <p style="margin:0 0 3px 0;"><strong>Banco:</strong> BANESCO (0134)</p>
+                    <p style="margin:0 0 3px 0;"><strong>Cuenta Corriente:</strong> 0134-0415-14-4151031715</p>
+                    <p style="margin:0 0 3px 0;"><strong>Titular:</strong> Instituto Socialista Municipal para el Ambiente (I.S.M.A)</p>
+                    <p style="margin:0;"><strong>RIF:</strong> G-200076739</p>
                   </td>
                 </tr>
               </table>
