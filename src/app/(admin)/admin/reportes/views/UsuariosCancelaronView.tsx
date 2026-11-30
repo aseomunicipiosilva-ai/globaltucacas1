@@ -245,11 +245,11 @@ export default function UsuariosCancelaronView({ onBack, pagos: pagosProp }: Pro
 
     const wsData = [
       ['ALCALDÍA DEL MUNICIPIO SILVA - INSTITUTO AUTÓNOMO DE ASEO URBANO (ISMA)'],
-      ['REPORTE CONSOLIDADO DE USUARIOS QUE CANCELARON EN EL PERÍODO'],
+      ['REPORTE CONSOLIDADO DE USUARIOS QUE PAGARON EN EL PERÍODO'],
       [`Período de Consulta: ${periodoLabel}  |  Generado: ${new Date().toLocaleDateString('es-VE')}`],
       [`Total Usuarios Únicos: ${usuariosFiltrados.length}  |  Total Transacciones: ${totalTransaccionesPeriodo}  |  Total Recaudado: Bs. ${totalRecaudadoPeriodo.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`],
       [],
-      ['N°', 'RIF / CÉDULA', 'CONTRIBUYENTE', 'LOCALES / ACTIVIDADES', 'CANT. PAGOS', 'ÚLTIMO PAGO', 'MÉTODOS', 'TOTAL CANCELADO (Bs)', 'DIRECCIÓN / SECTOR'],
+      ['N°', 'RIF / CÉDULA', 'CONTRIBUYENTE', 'LOCALES / ACTIVIDADES', 'CANT. PAGOS', 'ÚLTIMO PAGO', 'MÉTODOS', 'TOTAL PAGADO (Bs)', 'DIRECCIÓN / SECTOR'],
       ...rows,
       [],
       ['', '', '', '', '', '', 'TOTAL GENERAL:', totalRecaudadoPeriodo]
@@ -257,8 +257,8 @@ export default function UsuariosCancelaronView({ onBack, pagos: pagosProp }: Pro
 
     const ws = xlsx.utils.aoa_to_sheet(wsData);
     const wb = xlsx.utils.book_new();
-    xlsx.utils.book_append_sheet(wb, ws, 'Usuarios que Cancelaron');
-    xlsx.writeFile(wb, `Usuarios_Cancelaron_${modoPeriodo === 'mes' ? mesSeleccionado : 'Periodo'}.xlsx`);
+    xlsx.utils.book_append_sheet(wb, ws, 'Usuarios que Pagaron');
+    xlsx.writeFile(wb, `Usuarios_Pagaron_${modoPeriodo === 'mes' ? mesSeleccionado : 'Periodo'}.xlsx`);
   };
 
   return (
@@ -280,7 +280,7 @@ export default function UsuariosCancelaronView({ onBack, pagos: pagosProp }: Pro
               </span>
             </div>
             <h1 className="text-xl font-black text-slate-800 tracking-tight mt-1">
-              Usuarios que Cancelaron por Período
+              Usuarios que Pagaron por Período
             </h1>
             <p className="text-xs text-slate-500">
               Conteo exacto de contribuyentes únicos que liquidaron facturas durante el mes o rango seleccionado.
@@ -398,7 +398,7 @@ export default function UsuariosCancelaronView({ onBack, pagos: pagosProp }: Pro
           </div>
           <div>
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-              Usuarios Únicos que Cancelaron
+              Usuarios Únicos que Pagaron
             </span>
             <div className="text-2xl font-black text-slate-800 mt-0.5">
               {usuariosFiltrados.length}
@@ -444,7 +444,7 @@ export default function UsuariosCancelaronView({ onBack, pagos: pagosProp }: Pro
         </div>
       </div>
 
-      {/* TABLA DE CONTRIBUYENTES QUE CANCELARON */}
+      {/* TABLA DE CONTRIBUYENTES QUE PAGARON */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="bg-slate-50/80 px-6 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <h3 className="font-bold text-xs uppercase tracking-wider text-slate-700 flex items-center gap-2">
@@ -467,7 +467,7 @@ export default function UsuariosCancelaronView({ onBack, pagos: pagosProp }: Pro
                 <th className="px-4 py-3 text-center">Cant. Pagos</th>
                 <th className="px-4 py-3">Último Pago</th>
                 <th className="px-4 py-3">Métodos Usados</th>
-                <th className="px-4 py-3 text-right">Total Cancelado (Bs)</th>
+                <th className="px-4 py-3 text-right">Total Pagado (Bs)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-700">

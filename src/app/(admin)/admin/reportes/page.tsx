@@ -40,7 +40,7 @@ const CARDS = [
   { id: 'inscritos' as ActiveView,       label: 'Nuevos Inscritos',        emoji: '📋',  desc: 'Nuevos registros con filtros por fecha y sector', adminOnly: false },
   { id: 'convenios' as ActiveView,       label: 'Convenios de Pago',       emoji: '🤝',  desc: 'Convenios, cuotas pendientes y al día',         adminOnly: false },
   { id: 'solventes' as ActiveView,       label: 'Solventes',               emoji: '🎖️',  desc: 'Padrón de contribuyentes solventes por sector', adminOnly: false },
-  { id: 'usuarios-cancelaron' as ActiveView, label: 'Usuarios que Cancelaron', emoji: '✅', desc: 'Contribuyentes que pagaron por mes o período', adminOnly: false },
+  { id: 'usuarios-cancelaron' as ActiveView, label: 'Usuarios que Pagaron', emoji: '✅', desc: 'Contribuyentes que pagaron por mes o período', adminOnly: false },
   { id: 'servicios-especiales' as ActiveView, label: 'Servicios Especiales', emoji: '🚚', desc: 'Reporte extraordinarios y especiales en Excel/PDF', adminOnly: false },
   { id: 'supervisor-ruta' as ActiveView, label: 'Supervisor de Rutas', emoji: '🚛', desc: 'Control de camiones, viajes a vertedero y pesaje', adminOnly: false },
   { id: 'call-center' as ActiveView,     label: 'Call Center & Cobranza', emoji: '📞', desc: 'Bitácora de llamadas, semáforo de cobro y metas', adminOnly: false },
