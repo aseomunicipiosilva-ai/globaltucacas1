@@ -726,15 +726,37 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
             }
           }
 
-          // Considerar abono parcial SOLO si fue marcado explícitamente como abono o si la diferencia supera la variación de tasa cambiaria (3% o más de 10 Bs)
-          const diffDeuda = deudaTotal - montoConciliadoNum;
-          const esDiferenciaCambiaria = diffDeuda > 0 && (diffDeuda <= 5.00 || (deudaTotal > 0 && (diffDeuda / deudaTotal) <= 0.03));
-          const esAbonoParcial = (det.es_abono === true) || (montoConciliadoNum > 0 && diffDeuda > 1.00 && !esDiferenciaCambiaria);
+          // Considerar si este pago utilizó saldo a favor previamente disponible (ej. reportado desde el portal)
+          const saldoFavorUsado = parseFloat(String(det.saldo_favor_usado || '0')) || 0;
+          const montoTotalCubierto = montoConciliadoNum + saldoFavorUsado;
 
-          if (esAbonoParcial && montoConciliadoNum > 0) {
+          // Considerar abono parcial SOLO si fue marcado explícitamente como abono o si la diferencia supera la variación de tasa cambiaria (3% o más de 10 Bs)
+          const diffDeuda = deudaTotal - montoTotalCubierto;
+          const esDiferenciaCambiaria = diffDeuda > 0 && (diffDeuda <= 5.00 || (deudaTotal > 0 && (diffDeuda / deudaTotal) <= 0.03));
+          const esAbonoParcial = (det.es_abono === true) || (montoTotalCubierto > 0 && diffDeuda > 1.00 && !esDiferenciaCambiaria);
+
+          // Si se utilizó saldo a favor, descontarlo del saldo a favor del inmueble
+          if (saldoFavorUsado > 0) {
+            const { data: inmsConSaldo } = await supabase.from('inmuebles').select('id, saldo_favor_bs').eq('identidad', pago.identidad);
+            if (inmsConSaldo && inmsConSaldo.length > 0) {
+              let saldoPorRestar = saldoFavorUsado;
+              for (const inmItem of inmsConSaldo) {
+                const sActual = parseFloat(inmItem.saldo_favor_bs || '0') || 0;
+                if (sActual > 0) {
+                  const deducir = Math.min(sActual, saldoPorRestar);
+                  const nuevoSaldo = Math.max(0, parseFloat((sActual - deducir).toFixed(2)));
+                  await supabase.from('inmuebles').update({ saldo_favor_bs: nuevoSaldo }).eq('id', inmItem.id);
+                  saldoPorRestar -= deducir;
+                  if (saldoPorRestar <= 0.001) break;
+                }
+              }
+            }
+          }
+
+          if (esAbonoParcial && montoTotalCubierto > 0) {
             // Distribuir el monto entre recibos (mas antiguas primero)
             facs.sort((a, b) => new Date(a.emision || a.created_at || 0).getTime() - new Date(b.emision || b.created_at || 0).getTime());
-            let dineroDisponible = montoConciliadoNum;
+            let dineroDisponible = montoTotalCubierto;
 
             for (const fac of facs) {
               if (fac.estado === 'Pagado') continue;
@@ -779,8 +801,8 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
             }
             
             // Si pago mas de la deuda, solo el excedente real va a saldo a favor
-            if (montoConciliadoNum > deudaTotal + 0.01) {
-              const dineroSobrante = parseFloat((montoConciliadoNum - deudaTotal).toFixed(2));
+            if (montoTotalCubierto > deudaTotal + 0.01) {
+              const dineroSobrante = parseFloat((montoTotalCubierto - deudaTotal).toFixed(2));
               const { data: inmList } = await supabase.from('inmuebles').select('id, saldo_favor_bs').eq('identidad', pago.identidad);
               if (inmList && inmList.length > 0) {
                 const saldoActual = parseFloat(inmList[0].saldo_favor_bs || '0') || 0;
@@ -997,6 +1019,18 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
             )}
 
             {/* DATOS DEL PAGO */}
+            {det.saldo_favor_usado > 0 && (
+              <div className="bg-emerald-50 border border-emerald-300 rounded-lg p-3 text-xs flex items-center justify-between">
+                <div>
+                  <span className="font-bold text-emerald-900 block">Saldo a favor aplicado en esta operación:</span>
+                  <span className="text-emerald-700">El contribuyente descontó saldo a favor de su deuda al reportar este pago web.</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-sm font-black text-emerald-800">Bs. {fmt(parseFloat(det.saldo_favor_usado))}</span>
+                  <span className="block text-[10px] text-emerald-600 font-semibold">Total Cubierto: Bs. {fmt(montoReportadoNum + parseFloat(det.saldo_favor_usado))}</span>
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-3 gap-4">
               <div><label className={lc}>Forma de Pago</label>
                 <input value={pago.tipo || '---'} readOnly className={icRO}/>

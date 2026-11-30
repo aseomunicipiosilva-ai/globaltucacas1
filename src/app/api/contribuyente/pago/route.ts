@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase';
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { metodo, facturaIds, convenioIds, monto, referencia, banco, fecha, identidad, comprobante_b64, comprobante_nombre } = body;
+    const { metodo, facturaIds, convenioIds, monto, monto_deuda_total, saldo_favor_usado, referencia, banco, fecha, identidad, comprobante_b64, comprobante_nombre } = body;
 
     if (!identidad || !monto || !metodo) {
       return NextResponse.json({ error: 'Datos incompletos' }, { status: 400 });
@@ -127,6 +127,9 @@ export async function POST(request: Request) {
           recibos: recibosRefs,
           recibosIds: facturaIds,
           conveniosIds: convenioIds,
+          monto_transferido: monto,
+          monto_deuda_total: monto_deuda_total || undefined,
+          saldo_favor_usado: saldo_favor_usado || 0,
           fecha_transaccion: fechaPago,
           comprobante_b64: comprobante_b64 || undefined,
           comprobante_nombre: comprobante_nombre || 'comprobante_web.jpg'

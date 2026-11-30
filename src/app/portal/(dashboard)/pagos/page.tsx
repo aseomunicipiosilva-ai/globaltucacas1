@@ -198,22 +198,29 @@ export default function DondePagarPage() {
     return portalDoc && (id === docNorm || idFmt2 === docFmt || id === portalDoc.toUpperCase() || id === soloNum);
   }).reduce((acc: number, inm: any) => acc + (parseFloat(inm.saldo_favor_bs || '0') || 0), 0);
 
+  const [usarSaldoFavor, setUsarSaldoFavor] = useState(true);
+
   const montoTotal = deudas.filter(d => d.seleccionado).reduce((acc, curr) => acc + curr.monto, 0);
+  const saldoFavorAplicado = (usarSaldoFavor && totalSaldoFavor > 0 && montoTotal > 0)
+    ? Math.min(montoTotal, totalSaldoFavor)
+    : 0;
+  const montoPagarFinal = Math.max(0, montoTotal - saldoFavorAplicado);
+
   const hasUnselectedDebts = deudas.some(d => !d.seleccionado);
 
   useEffect(() => {
-    setFormData(prev => ({ ...prev, monto: montoTotal > 0 ? formatBs(montoTotal) : '' }));
+    setFormData(prev => ({ ...prev, monto: montoPagarFinal > 0 ? formatBs(montoPagarFinal) : '' }));
     setConfirmAceptado(false);
-  }, [montoTotal]);
+  }, [montoTotal, montoPagarFinal, usarSaldoFavor]);
 
-  // Manejo de monto editable y cálculo de diferencia respecto al monto de las deudas seleccionadas
+  // Manejo de monto editable y cálculo de diferencia respecto al monto neto a pagar
   const montoIngresadoNum = (() => {
     if (!formData.monto) return 0;
     const clean = formData.monto.replace(/\./g, '').replace(',', '.').replace(/[^0-9.]/g, '');
     return parseFloat(clean) || 0;
   })();
 
-  const diferenciaMonto = montoIngresadoNum - montoTotal;
+  const diferenciaMonto = montoIngresadoNum - montoPagarFinal;
 
   const toggleDeuda = (id: string | number) => {
     const target = deudas.find(d => d.id === id);
@@ -333,7 +340,9 @@ export default function DondePagarPage() {
           metodo,
           facturaIds,
           convenioIds,
-          monto: montoIngresadoNum > 0 ? montoIngresadoNum : montoTotal,
+          monto: montoIngresadoNum > 0 ? montoIngresadoNum : montoPagarFinal,
+          monto_deuda_total: montoTotal,
+          saldo_favor_usado: saldoFavorAplicado,
           referencia: formData.referencia,
           banco: formData.bancoOrigen,
           fecha: formData.fecha,
@@ -449,14 +458,43 @@ export default function DondePagarPage() {
               )}
             </div>
             {totalSaldoFavor > 0 && (
-              <div className="bg-emerald-50 px-4 py-3 border-t border-emerald-200 flex justify-between items-center text-xs">
-                <span className="font-bold text-emerald-800">Saldo a Favor disponible:</span>
-                <span className="font-extrabold text-emerald-700">Bs. {formatBs(totalSaldoFavor)}</span>
+              <div className="bg-emerald-50 px-4 py-3 border-t border-emerald-200 text-xs space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="font-bold text-emerald-800">Saldo a Favor disponible:</span>
+                  <span className="font-extrabold text-emerald-700">Bs. {formatBs(totalSaldoFavor)}</span>
+                </div>
+                {montoTotal > 0 && (
+                  <label className="flex items-center gap-2 cursor-pointer pt-1 border-t border-emerald-200/60">
+                    <input
+                      type="checkbox"
+                      checked={usarSaldoFavor}
+                      onChange={(e) => setUsarSaldoFavor(e.target.checked)}
+                      className="w-4 h-4 text-emerald-600 rounded border-emerald-300 focus:ring-emerald-500"
+                    />
+                    <span className="text-[11px] font-semibold text-emerald-900">
+                      Aplicar saldo a favor a esta transacción ({formatBs(saldoFavorAplicado)} Bs)
+                    </span>
+                  </label>
+                )}
               </div>
             )}
-            <div className="bg-slate-50 p-4 border-t border-slate-200 flex justify-between items-center">
-              <span className="font-semibold text-slate-600 text-sm">Monto a pagar:</span>
-              <span className="font-bold text-lg text-amber-600">Bs. {formatBs(montoTotal)}</span>
+            <div className="bg-slate-50 p-4 border-t border-slate-200 space-y-1">
+              {saldoFavorAplicado > 0 && (
+                <div className="flex justify-between items-center text-xs text-slate-500">
+                  <span>Total recibos:</span>
+                  <span>Bs. {formatBs(montoTotal)}</span>
+                </div>
+              )}
+              {saldoFavorAplicado > 0 && (
+                <div className="flex justify-between items-center text-xs text-emerald-700 font-medium">
+                  <span>Saldo a favor aplicado:</span>
+                  <span>- Bs. {formatBs(saldoFavorAplicado)}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-center pt-1 border-t border-slate-200">
+                <span className="font-semibold text-slate-600 text-sm">Monto a pagar:</span>
+                <span className="font-bold text-lg text-amber-600">Bs. {formatBs(montoPagarFinal)}</span>
+              </div>
             </div>
           </div>
         </div>
@@ -535,13 +573,13 @@ export default function DondePagarPage() {
                     <div>
                       <div className="flex justify-between items-center mb-1.5">
                         <label className="block text-xs font-semibold text-slate-600">Monto Transferido (Bs) <span className="text-red-500">*</span></label>
-                        {montoTotal > 0 && formData.monto !== formatBs(montoTotal) && (
+                        {montoPagarFinal > 0 && formData.monto !== formatBs(montoPagarFinal) && (
                           <button
                             type="button"
-                            onClick={() => setFormData(prev => ({ ...prev, monto: formatBs(montoTotal) }))}
+                            onClick={() => setFormData(prev => ({ ...prev, monto: formatBs(montoPagarFinal) }))}
                             className="text-[10px] text-blue-600 hover:text-blue-800 font-medium underline"
                           >
-                            Restablecer monto exacto
+                            Restablecer monto a pagar
                           </button>
                         )}
                       </div>
@@ -557,11 +595,11 @@ export default function DondePagarPage() {
                         />
                       </div>
                       <span className="text-[10px] text-slate-500 mt-1 block">
-                        Monto sugerido por recibos seleccionados: <strong>Bs. {formatBs(montoTotal)}</strong>. Puede ajustarlo según su comprobante bancario.
+                        Monto neto a transferir: <strong>Bs. {formatBs(montoPagarFinal)}</strong>{saldoFavorAplicado > 0 ? ` (descontando Bs. ${formatBs(saldoFavorAplicado)} de saldo a favor)` : ''}.
                       </span>
 
                       {/* Alerta de saldo por arriba o saldo por abajo */}
-                      {montoTotal > 0 && montoIngresadoNum > 0 && Math.abs(diferenciaMonto) > 0.01 && (
+                      {montoPagarFinal > 0 && montoIngresadoNum > 0 && Math.abs(diferenciaMonto) > 0.01 && (
                         <div className={`mt-2 p-2.5 rounded-lg border text-xs flex items-start gap-2 ${
                           diferenciaMonto > 0.01 
                             ? 'bg-emerald-50 border-emerald-300 text-emerald-800' 
@@ -572,7 +610,7 @@ export default function DondePagarPage() {
                               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                               <div>
                                 <strong className="block font-semibold">Saldo por arriba (+Bs. {formatBs(diferenciaMonto)})</strong>
-                                El monto transferido supera el total de los recibos seleccionados. La diferencia de <strong>Bs. {formatBs(diferenciaMonto)}</strong> quedará como saldo a favor en su cuenta al ser conciliado.
+                                El monto transferido supera el total a pagar. La diferencia de <strong>Bs. {formatBs(diferenciaMonto)}</strong> quedará como saldo a favor en su cuenta al ser conciliado.
                               </div>
                             </>
                           ) : (
@@ -580,7 +618,7 @@ export default function DondePagarPage() {
                               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                               <div>
                                 <strong className="block font-semibold">Saldo por abajo (-Bs. {formatBs(Math.abs(diferenciaMonto))})</strong>
-                                El monto colocado es menor al total de los recibos. Faltan <strong>Bs. {formatBs(Math.abs(diferenciaMonto))}</strong> para cubrir la totalidad de lo seleccionado. Se registrará como abono parcial.
+                                El monto colocado es menor al total neto a pagar. Faltan <strong>Bs. {formatBs(Math.abs(diferenciaMonto))}</strong> para cubrir la totalidad de lo seleccionado. Se registrará como abono parcial.
                               </div>
                             </>
                           )}

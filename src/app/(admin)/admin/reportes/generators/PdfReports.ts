@@ -68,7 +68,12 @@ export const generarCorteCajaPDF = (
   const saldosAFavor = pagosFiltrados.filter(p => p.tipo?.toUpperCase().includes('SALDO'));
 
   const totalDebito = debitos.reduce((acc: number, p: any) => acc + parseFloat(p.monto || '0'), 0);
-  const totalTransf = transferencias.reduce((acc: number, p: any) => acc + parseFloat(p.monto || '0'), 0);
+  const totalTransf = transferencias.reduce((acc: number, p: any) => {
+    let det: any = {};
+    try { det = (typeof p.detalles === 'string' ? JSON.parse(p.detalles) : p.detalles) || {}; } catch(e) {}
+    const mConc = parseFloat(det.monto_conciliado);
+    return acc + ((!isNaN(mConc) && mConc > 0) ? mConc : (parseFloat(p.monto || '0') || 0));
+  }, 0);
   const totalSaldo = saldosAFavor.reduce((acc: number, p: any) => acc + parseFloat(p.monto || '0'), 0);
   const totalGeneral = totalDebito + totalTransf + totalSaldo;
 
@@ -294,7 +299,12 @@ export const generarIngresoBancarioPDF = (
   const transferencias = pagosFiltrados.filter(p => p.tipo?.toUpperCase().includes('TRANSFERENCIA'));
 
   const totalDebito = debitos.reduce((acc: number, p: any) => acc + parseFloat(p.monto || '0'), 0);
-  const totalTransf = transferencias.reduce((acc: number, p: any) => acc + parseFloat(p.monto || '0'), 0);
+  const totalTransf = transferencias.reduce((acc: number, p: any) => {
+    let det: any = {};
+    try { det = (typeof p.detalles === 'string' ? JSON.parse(p.detalles) : p.detalles) || {}; } catch(e) {}
+    const mConc = parseFloat(det.monto_conciliado);
+    return acc + ((!isNaN(mConc) && mConc > 0) ? mConc : (parseFloat(p.monto || '0') || 0));
+  }, 0);
   const totalGeneral = totalDebito + totalTransf;
 
   doc.setFont('helvetica', 'bold');
