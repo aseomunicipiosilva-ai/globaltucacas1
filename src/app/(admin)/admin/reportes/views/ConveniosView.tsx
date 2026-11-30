@@ -10,6 +10,7 @@ export default function ConveniosView({ onBack }: { onBack: () => void }) {
   const [fechaDesde, setFechaDesde] = useState('');
   const [fechaHasta, setFechaHasta] = useState('');
   const [filtroEstado, setFiltroEstado] = useState('TODOS');
+  const [filtroTipo, setFiltroTipo] = useState('TODOS');
 
   const cargarConvenios = async () => {
     setLoading(true);
@@ -30,14 +31,44 @@ export default function ConveniosView({ onBack }: { onBack: () => void }) {
     cargarConvenios();
   }, []);
 
+  const getFechaConvenio = (c: any): string => {
+    if (c.inicio) {
+      // inicio suele venir como YYYY-MM-DD
+      const str = String(c.inicio).trim();
+      if (str.length >= 10) return str.slice(0, 10);
+    }
+    if (c.created_at) {
+      return String(c.created_at).slice(0, 10);
+    }
+    if (c.fecha_creacion) {
+      return String(c.fecha_creacion).slice(0, 10);
+    }
+    return '';
+  };
+
+  const getFechaDisplay = (c: any): string => {
+    const f = getFechaConvenio(c);
+    if (!f) return '—';
+    try {
+      const parts = f.split('-');
+      if (parts.length === 3) {
+        return `${parts[2]}/${parts[1]}/${parts[0]}`;
+      }
+      return new Date(f).toLocaleDateString('es-VE');
+    } catch {
+      return f;
+    }
+  };
+
   const filtered = convenios.filter(c => {
     if (c.estado === 'Anulado' || c.estado === 'Eliminado') return false;
     if (filtroEstado !== 'TODOS' && c.estado !== filtroEstado) return false;
-    if (c.fecha_creacion) {
-      const d = c.fecha_creacion.slice(0, 10);
-      if (fechaDesde && d < fechaDesde) return false;
-      if (fechaHasta && d > fechaHasta) return false;
-    }
+    if (filtroTipo === 'DECRETO' && !(c.numero && c.numero.startsWith('DEC-'))) return false;
+    if (filtroTipo === 'ORDINARIO' && (c.numero && c.numero.startsWith('DEC-'))) return false;
+    const d = getFechaConvenio(c);
+    if (fechaDesde && d && d < fechaDesde) return false;
+    if (fechaHasta && d && d > fechaHasta) return false;
+    if ((fechaDesde || fechaHasta) && !d) return false;
     return true;
   });
 
@@ -49,13 +80,13 @@ export default function ConveniosView({ onBack }: { onBack: () => void }) {
       return [
         i + 1,
         c.numero || 'S/N',
-        c.fecha_creacion ? new Date(c.fecha_creacion).toLocaleDateString('es-VE') : 'N/D',
+        getFechaDisplay(c),
         c.identidad || '—',
         c.contribuyente || '—',
         c.estado || 'Al Día',
-        cuotas.length,
+        cuotas.length || (c.cuotas ? String(c.cuotas) : '1'),
         pagadas,
-        cuotas.length - pagadas,
+        cuotas.length ? cuotas.length - pagadas : 0,
         parseFloat(c.monto_total || '0')
       ];
     });
@@ -98,7 +129,7 @@ export default function ConveniosView({ onBack }: { onBack: () => void }) {
       </div>
 
       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">Fecha Desde</label>
             <input type="date" value={fechaDesde} onChange={e => setFechaDesde(e.target.value)} className="w-full border border-slate-300 rounded-lg p-2 text-xs" />
@@ -108,12 +139,23 @@ export default function ConveniosView({ onBack }: { onBack: () => void }) {
             <input type="date" value={fechaHasta} onChange={e => setFechaHasta(e.target.value)} className="w-full border border-slate-300 rounded-lg p-2 text-xs" />
           </div>
           <div>
+            <label className="block text-xs font-bold text-slate-600 mb-1">Tipo / Modalidad</label>
+            <select value={filtroTipo} onChange={e => setFiltroTipo(e.target.value)} className="w-full border border-slate-300 rounded-lg p-2 text-xs bg-white font-medium">
+              <option value="TODOS">Todos</option>
+              <option value="DECRETO">Decretos (DEC-)</option>
+              <option value="ORDINARIO">Convenios Ordinarios</option>
+            </select>
+          </div>
+          <div>
             <label className="block text-xs font-bold text-slate-600 mb-1">Estado de Convenio</label>
             <select value={filtroEstado} onChange={e => setFiltroEstado(e.target.value)} className="w-full border border-slate-300 rounded-lg p-2 text-xs bg-white font-medium">
               <option value="TODOS">Todos</option>
               <option value="Al Día">Al Día</option>
+              <option value="Solvente">Solvente</option>
               <option value="Atrasado">Atrasado</option>
               <option value="Cumplido">Cumplido</option>
+              <option value="Vencido">Vencido</option>
+              <option value="Por Verificar">Por Verificar</option>
             </select>
           </div>
         </div>
@@ -143,7 +185,7 @@ export default function ConveniosView({ onBack }: { onBack: () => void }) {
                   <tr key={c.id || i} className="hover:bg-slate-50 transition-colors">
                     <td className="px-3 py-2 font-mono text-slate-400">{i + 1}</td>
                     <td className="px-3 py-2 font-bold font-mono text-indigo-700">{c.numero}</td>
-                    <td className="px-3 py-2 text-slate-500">{c.fecha_creacion ? new Date(c.fecha_creacion).toLocaleDateString('es-VE') : '—'}</td>
+                    <td className="px-3 py-2 text-slate-500">{getFechaDisplay(c)}</td>
                     <td className="px-3 py-2 font-mono font-bold text-slate-700">{c.identidad}</td>
                     <td className="px-3 py-2 font-medium text-slate-800">{c.contribuyente}</td>
                     <td className="px-3 py-2 text-center">
