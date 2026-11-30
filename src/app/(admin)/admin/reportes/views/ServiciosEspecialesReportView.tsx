@@ -44,6 +44,8 @@ export default function ServiciosEspecialesReportView({ onBack }: { onBack: () =
       const { data, error } = await supabase
         .from('servicios_especiales')
         .select('*')
+        .neq('origen', 'supervisor_ruta')
+        .not('referencia', 'like', 'VJ-%')
         .order('fecha', { ascending: false });
       if (data) setServicios(data as ServicioRecord[]);
     } catch (e) {

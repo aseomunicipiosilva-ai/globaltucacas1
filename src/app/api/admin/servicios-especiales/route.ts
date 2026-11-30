@@ -11,6 +11,8 @@ export async function GET() {
     const { data, error } = await supabase
       .from('servicios_especiales')
       .select('*')
+      .neq('origen', 'supervisor_ruta')
+      .not('referencia', 'like', 'VJ-%')
       .order('created_at', { ascending: false });
 
     if (error) {
