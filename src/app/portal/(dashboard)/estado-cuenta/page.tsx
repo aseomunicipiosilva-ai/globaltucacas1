@@ -246,7 +246,8 @@ export default function EstadoCuentaPage() {
   const serviciosPendientes = serviciosEsp.filter(s => s.estado !== 'Pagado');
   const totalServiciosBs = serviciosPendientes.reduce((a: number, s: any) => a + (parseFloat(s.monto) || 0), 0);
 
-  const deudaTotalEstimada = totalPendBs + totalCuotas + totalServiciosBs;
+  const totalSaldoFavor = misInmuebles.reduce((acc: number, inm: any) => acc + (parseFloat(inm.saldo_favor_bs || '0') || 0), 0);
+  const deudaTotalEstimada = Math.max(0, (totalPendBs + totalCuotas + totalServiciosBs) - totalSaldoFavor);
 
   const MESES = ['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
   const mesLabel = (d?: string) => {
@@ -658,12 +659,19 @@ export default function EstadoCuentaPage() {
       </div>
 
       {/* Resumen Financiero */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className={`grid grid-cols-2 ${totalSaldoFavor > 0 ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-3`}>
         <div className="bg-white rounded-xl border border-slate-200 p-4 text-center shadow-sm">
           <div className="text-[10px] font-bold text-slate-400 uppercase mb-1">Cuota Mensual</div>
           <div className="text-lg font-bold text-slate-800">Bs. {formatBs(totalMensual)}</div>
           <div className="text-[10px] text-slate-400 mt-1">tasa: {tasaBcv.toFixed(2)}</div>
         </div>
+        {totalSaldoFavor > 0 && (
+          <div className="bg-emerald-50 rounded-xl border border-emerald-300 p-4 text-center shadow-sm">
+            <div className="text-[10px] font-bold text-emerald-600 uppercase mb-1">Saldo a Favor</div>
+            <div className="text-lg font-black text-emerald-700">Bs. {formatBs(totalSaldoFavor)}</div>
+            <div className="text-[10px] text-emerald-600 mt-1">Acreditado en cuenta</div>
+          </div>
+        )}
         <div className={"rounded-xl border p-4 text-center shadow-sm " + (pendientes.length > 0 ? "bg-red-50 border-red-200" : "bg-emerald-50 border-emerald-200")}>
           <div className={"text-[10px] font-bold uppercase mb-1 " + (pendientes.length > 0 ? "text-red-400" : "text-emerald-400")}>Recibos Pend.</div>
           <div className={"text-lg font-bold " + (pendientes.length > 0 ? "text-red-700" : "text-emerald-700")}>{pendientes.length}</div>
@@ -693,7 +701,7 @@ export default function EstadoCuentaPage() {
           ) : (
             <>
               <div className="text-lg font-bold text-white">Bs. {formatBs(deudaTotalEstimada)}</div>
-              <div className="text-[10px] text-white/60 mt-1">fact + cuotas + servs</div>
+              <div className="text-[10px] text-white/60 mt-1">{totalSaldoFavor > 0 ? 'deducido saldo a favor' : 'fact + cuotas + servs'}</div>
             </>
           )}
         </div>
@@ -752,16 +760,18 @@ export default function EstadoCuentaPage() {
                 <th className="px-4 py-3">Dirección</th>
                 <th className="px-4 py-3 text-center">Factor</th>
                 <th className="px-4 py-3 text-right">Cuota Mensual</th>
+                <th className="px-4 py-3 text-right">Saldo a Favor</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {misInmuebles.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400 text-sm">No se encontraron inmuebles asociados a su cuenta.</td></tr>
+                <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400 text-sm">No se encontraron inmuebles asociados a su cuenta.</td></tr>
               ) : (
                 misInmuebles.map((inm: any, i: number) => {
                   const factor = parseFloat(inm.mmv_mes) || 0;
                   const cant = parseInt(inm.cant_inmuebles) || 1;
                   const cuotaBs = factor * cant * tasaBcv;
+                  const saldoFavorInm = parseFloat(inm.saldo_favor_bs || '0') || 0;
                   
                   return (
                     <tr key={i} className="hover:bg-slate-50 transition-colors">
@@ -771,6 +781,9 @@ export default function EstadoCuentaPage() {
                       <td className="px-4 py-3 text-xs text-slate-500 max-w-[200px]">{inm.direccion || 'Sin dirección'}</td>
                       <td className="px-4 py-3 text-center">{factor.toFixed(2)} {cant > 1 ? `x ${cant}` : ''}</td>
                       <td className="px-4 py-3 text-right font-bold text-emerald-700">Bs. {formatBs(cuotaBs)}</td>
+                      <td className="px-4 py-3 text-right font-bold text-emerald-600">
+                        {saldoFavorInm > 0 ? `Bs. ${formatBs(saldoFavorInm)}` : '—'}
+                      </td>
                     </tr>
                   );
                 })

@@ -188,6 +188,16 @@ export default function DondePagarPage() {
     'BanFanb', 'Bancovi', 'Instituto Municipal de Crédito Popular (IMCP)',
     'Fondemi', 'Microfinanzas', 'Pagomovil BDV', 'Otro'].sort();
 
+  const totalSaldoFavor = inmuebles.filter((inm: any) => {
+    const portalDoc = typeof window !== 'undefined' ? (localStorage.getItem('portal_doc') || '') : '';
+    const docNorm = portalDoc.replace(/-/g, '').toUpperCase();
+    const docFmt = docNorm ? docNorm.charAt(0) + '-' + docNorm.slice(1) : '';
+    const soloNum = portalDoc.replace(/\D/g, '');
+    const id = (inm.identidad || '').replace(/-/g, '').toUpperCase();
+    const idFmt2 = id.charAt(0) + '-' + id.slice(1);
+    return portalDoc && (id === docNorm || idFmt2 === docFmt || id === portalDoc.toUpperCase() || id === soloNum);
+  }).reduce((acc: number, inm: any) => acc + (parseFloat(inm.saldo_favor_bs || '0') || 0), 0);
+
   const montoTotal = deudas.filter(d => d.seleccionado).reduce((acc, curr) => acc + curr.monto, 0);
   const hasUnselectedDebts = deudas.some(d => !d.seleccionado);
 
@@ -438,6 +448,12 @@ export default function DondePagarPage() {
                 </div>
               )}
             </div>
+            {totalSaldoFavor > 0 && (
+              <div className="bg-emerald-50 px-4 py-3 border-t border-emerald-200 flex justify-between items-center text-xs">
+                <span className="font-bold text-emerald-800">Saldo a Favor disponible:</span>
+                <span className="font-extrabold text-emerald-700">Bs. {formatBs(totalSaldoFavor)}</span>
+              </div>
+            )}
             <div className="bg-slate-50 p-4 border-t border-slate-200 flex justify-between items-center">
               <span className="font-semibold text-slate-600 text-sm">Monto a pagar:</span>
               <span className="font-bold text-lg text-amber-600">Bs. {formatBs(montoTotal)}</span>
