@@ -48,9 +48,12 @@ export async function GET(request: Request) {
     const eurData = await eurRes.json();
     const tcmmv: number = eurData.promedio;
 
-    // El cron corre el día 30 → genera recibos del MES SIGUIENTE
-    const ahora = simDateStr ? new Date(simDateStr + 'T12:00:00') : new Date();
-    const mesFacturacionDate = new Date(ahora.getFullYear(), ahora.getMonth() + 1, 1);
+    // Si corre el día 1 del mes (00:05 VET = 04:05 UTC) → genera recibos de ESE MISMO mes.
+    // Si corre al cierre del mes anterior (días 28-31) → genera recibos del MES SIGUIENTE.
+    const ahora = hoy;
+    const mesFacturacionDate = ahora.getDate() === 1
+      ? new Date(ahora.getFullYear(), ahora.getMonth(), 1)
+      : new Date(ahora.getFullYear(), ahora.getMonth() + 1, 1);
     const mesMM = String(mesFacturacionDate.getMonth() + 1).padStart(2, '0');
     const mesYYYY = String(mesFacturacionDate.getFullYear());
     const periodoKey = `${mesMM}-${mesYYYY}`; // ej: 10-2026
