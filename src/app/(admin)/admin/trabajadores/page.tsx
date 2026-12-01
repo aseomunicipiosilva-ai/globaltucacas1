@@ -267,6 +267,9 @@ export default function TrabajadoresPage() {
     } else if (role === 'Operador de Censo') {
       Object.keys(newPerms).forEach(k => newPerms[k as keyof typeof newPerms] = false);
       newPerms.crear_contribuyente = true;
+    } else if (role === 'Operador Call Center') {
+      Object.keys(newPerms).forEach(k => newPerms[k as keyof typeof newPerms] = false);
+      newPerms.call_center = true;
     }
     setFormData({ ...formData, rol: role, permisos: newPerms });
   };
@@ -363,6 +366,7 @@ export default function TrabajadoresPage() {
     { key: 'gestionar_usuarios', label: 'Gestionar Trabajadores', desc: 'Permite crear o editar accesos al sistema.' },
     { key: 'precindencia', label: 'Módulo de Precindencia', desc: 'Permite acceder al módulo de precindencia.' },
     { key: 'supervisor_ruta', label: 'Supervisor de Ruta', desc: 'Permite registrar descargas en vertedero y emitir GPS.' },
+    { key: 'call_center', label: 'Operador Call Center', desc: 'Permite acceder al módulo de Call Center Cobranza, ver sus metas, cartera de morosos y registrar llamadas.' },
   ];
 
   if (isEditing) {
@@ -479,6 +483,7 @@ export default function TrabajadoresPage() {
                     <option value="Supervisor de Ruta">Supervisor de Ruta</option>
                     <option value="Taquilla / Operador">Taquilla / Operador</option>
                     <option value="Operador de Censo">Operador de Censo</option>
+                    <option value="Operador Call Center">Operador Call Center</option>
                     <option value="Auditor">Auditor</option>
                     <option value="Personalizado">Personalizado</option>
                   </select>

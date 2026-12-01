@@ -146,6 +146,16 @@ export default function CallCenterOperadorPage() {
       const uClean = loginUser.trim();
       const cClean = loginClave.trim();
 
+      // Acceso Maestro (David Zara)
+      if (uClean.toLowerCase() === 'dzara' && (cClean === 'dzara' || cClean === 'andministrador' || cClean === 'Omar..')) {
+        const opData = { usuario: 'dzara', nombre: 'David Zara (Master)', rol: 'Administrador' };
+        localStorage.setItem('call_center_op_auth', JSON.stringify(opData));
+        setOperador(opData);
+        setIsAuth(true);
+        setIsLoggingIn(false);
+        return;
+      }
+
       const { data: rows } = await supabase
         .from('trabajadores')
         .select('id, nombre, usuario, clave, rol, estado')
