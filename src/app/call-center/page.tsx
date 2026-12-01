@@ -116,28 +116,6 @@ const getWhatsAppUrl = (telefono?: string, contribuyente?: string, deudaTotal?: 
   return `https://wa.me/${digits}?text=${encodeURIComponent(texto)}`;
 };
 
-const getWhatsAppUrl = (telefono?: string, contribuyente?: string, deudaTotal?: number, recibosPendientes?: number) => {
-  if (!telefono || telefono === '—') return '';
-  let digits = telefono.replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.startsWith('0')) digits = '58' + digits.slice(1);
-  else if (!digits.startsWith('58')) digits = '58' + digits;
-
-  const hora = new Date().getHours();
-  const saludo = hora < 12 ? 'Buenos días' : hora < 19 ? 'Buenas tardes' : 'Buenas noches';
-  const cantTxt = recibosPendientes && recibosPendientes > 0
-    ? `${recibosPendientes} recibo(s) pendiente(s) por un total de ${fmtBs(deudaTotal || 0)}`
-    : `un saldo pendiente de ${fmtBs(deudaTotal || 0)}`;
-
-  const texto =
-    `${saludo}, estimado(a) ${contribuyente || 'contribuyente'}. Reciba un cordial saludo de parte de la Alcaldía del Municipio Silva — ISMA (Servicio de Aseo Urbano).\n\n` +
-    `Nos comunicamos muy respetuosamente para recordarle que su cuenta presenta ${cantTxt}. ` +
-    `Agradecemos enormemente su colaboración para ponerse al día a través de nuestras oficinas de recaudación o mediante el portal web, ya que su pago contribuye directamente a mantener limpio y en mejores condiciones nuestro municipio.\n\n` +
-    `Quedamos a su entera disposición para cualquier consulta o apoyo que necesite. ¡Muchas gracias y que tenga un excelente día!`;
-
-  return `https://wa.me/${digits}?text=${encodeURIComponent(texto)}`;
-};
-
 const normUser = (s: string) => (s || '').replace(/^[A-Z]-/, '').trim().toLowerCase();
 
 export default function CallCenterOperadorPage() {
@@ -375,21 +353,47 @@ export default function CallCenterOperadorPage() {
         });
       setMisLlamadas(propias);
 
-      // Calcular recaudación real del mes (pagos aprobados de su cartera, de sus llamadas o cobrados por él)
-      const idsLlamados = new Set(propias.map((l) => (l.identidad || '').trim().toUpperCase()));
-      let recMes = 0;
-      pagosMes.forEach((p: any) => {
-        let det: any = {};
-        try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch { }
-        const cajeroNorm = normUser(det.cajero || '');
-        const analistaNorm = normUser(det.analista || '');
-        const pId = (p.identidad || '').trim().toUpperCase();
-        if (cajeroNorm === uNorm || analistaNorm === uNorm || misIdsSet.has(pId) || idsLlamados.has(pId)) {
-          const mConc = parseFloat(det.monto_conciliado);
-          recMes += !isNaN(mConc) && mConc > 0 ? mConc : (parseFloat(p.monto || '0') || 0);
+      // Calcular recaudación real del mes:
+      // REGLA ESTRICTA: Un pago se suma a la meta SI Y SOLO SI existe una llamada registrada por este operador
+      // a ese contribuyente, y el pago se realizó el mismo día o después de registrada la llamada.
+      const primeraLlamadaPorId: Record<string, string> = {};
+      propias.forEach((l) => {
+        const k = (l.identidad || '').trim().toUpperCase();
+        const fLlam = (l.fecha || (l.created_at ? l.created_at.split('T')[0] : '')).slice(0, 10);
+        if (k && fLlam) {
+          if (!primeraLlamadaPorId[k] || fLlam < primeraLlamadaPorId[k]) {
+            primeraLlamadaPorId[k] = fLlam;
+          }
         }
       });
-      // Sumar también cobros marcados como logrados en Call Center del mes si aún no están en pagos_reportados
+
+      let recMes = 0;
+      const idsYaContadosEnPagos = new Set<string>();
+      pagosMes.forEach((p: any) => {
+        const pId = (p.identidad || '').trim().toUpperCase();
+        const fechaLlamada = primeraLlamadaPorId[pId];
+        if (!fechaLlamada) return; // Sin llamada registrada por este operador -> NO suma a su meta
+
+        let det: any = {};
+        try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch { }
+        const fechaPago = (det.fecha_transaccion || p.created_at || '').toString().slice(0, 10);
+        if (fechaPago && fechaPago < fechaLlamada) return; // Pago fue ANTES de la llamada -> NO suma
+
+        const mConc = parseFloat(det.monto_conciliado);
+        recMes += !isNaN(mConc) && mConc > 0 ? mConc : (parseFloat(p.monto || '0') || 0);
+        idsYaContadosEnPagos.add(pId);
+      });
+
+      // Incluir pagos confirmados en llamada registrada si aún no figuran conciliados en pagos_reportados
+      propias.forEach((l) => {
+        const fLlam = (l.fecha || l.created_at || '').slice(0, 7);
+        const k = (l.identidad || '').trim().toUpperCase();
+        if (fLlam === monthPrefix && l.notasParsed.logro_pago === true && !idsYaContadosEnPagos.has(k)) {
+          recMes += Number(l.monto) || 0;
+          idsYaContadosEnPagos.add(k);
+        }
+      });
+
       setRecaudadoMesBs(recMes);
     } catch (err) {
       console.error('Error cargando datos del operador Call Center:', err);

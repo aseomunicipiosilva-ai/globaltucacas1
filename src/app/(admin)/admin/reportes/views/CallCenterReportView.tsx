@@ -456,23 +456,39 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         });
       });
 
-      // 3. Recaudación real: pagos aprobados donde este analista fue cajero/analista O el contribuyente pertenece a su cartera/llamadas
+      // 3. Recaudación real: REGLA ESTRICTA -> solo se suman pagos posteriores/mismo día SI Y SOLO SI el analista registró llamada a ese contribuyente
+      const primeraLlamadaPorId: Record<string, string> = {};
+      callsA.forEach((l) => {
+        const k = (l.identidad || '').trim().toUpperCase();
+        const fLlam = (l.fecha || (l.created_at ? l.created_at.split('T')[0] : '')).slice(0, 10);
+        if (k && fLlam) {
+          if (!primeraLlamadaPorId[k] || fLlam < primeraLlamadaPorId[k]) {
+            primeraLlamadaPorId[k] = fLlam;
+          }
+        }
+      });
+
       const pagosA = pagosValidos.filter((p) => {
+        const pId = (p.identidad || '').trim().toUpperCase();
+        const fechaLlamada = primeraLlamadaPorId[pId];
+        if (!fechaLlamada) return false;
         let det: any = {};
         try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch {}
-        const cajeroNorm = normUser(det.cajero || '');
-        const analistaNorm = normUser(det.analista || '');
-        const pId = (p.identidad || '').trim().toUpperCase();
-        return cajeroNorm === uNorm || analistaNorm === uNorm || idsCartera.has(pId) || identidadesLlamadas.has(pId);
+        const fechaPago = (det.fecha_transaccion || p.created_at || '').toString().slice(0, 10);
+        if (fechaPago && fechaPago < fechaLlamada) return false;
+        return true;
       });
 
       let recaudadoBs = 0;
+      const idsPagadosDb = new Set<string>();
       pagosA.forEach((p) => {
         let det: any = {};
         try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch {}
         const mConc = parseFloat(det.monto_conciliado);
         const montoReal = !isNaN(mConc) && mConc > 0 ? mConc : (parseFloat(p.monto || '0') || 0);
         recaudadoBs += montoReal;
+        const pId = (p.identidad || '').trim().toUpperCase();
+        idsPagadosDb.add(pId);
         const fechaPago = (det.fecha_transaccion || p.created_at || '').toString().split('T')[0];
         pagosEnRango.push({
           fecha: fechaPago || '—',
@@ -483,8 +499,33 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
           banco: p.banco || '—',
           referencia: p.referencia || '—',
           monto: montoReal,
-          origen: normUser(det.cajero || '') === uNorm ? 'Cobro en Caja' : 'Cartera / Gestión',
+          origen: 'Pago Post-Llamada (Conciliado)',
         });
+      });
+
+      // Incluir pagos confirmados en llamada registrada si aún no figuran conciliados en pagos_reportados
+      let pagosConfirmadosCallExtra = 0;
+      callsA.forEach((l) => {
+        let p: any = {};
+        try { p = typeof l.notas === 'string' ? JSON.parse(l.notas) : (l.notas || {}); } catch {}
+        const k = (l.identidad || '').trim().toUpperCase();
+        const mCall = Number(l.monto) || 0;
+        if (p.logro_pago === true && mCall > 0 && !idsPagadosDb.has(k)) {
+          recaudadoBs += mCall;
+          idsPagadosDb.add(k);
+          pagosConfirmadosCallExtra++;
+          pagosEnRango.push({
+            fecha: l.fecha || (l.created_at ? l.created_at.split('T')[0] : '—'),
+            analista: a.nombre,
+            identidad: l.identidad || '—',
+            contribuyente: l.contribuyente || '—',
+            tipo: p.metodo_pago || 'Reportado en Llamada',
+            banco: 'Call Center',
+            referencia: l.referencia || '—',
+            monto: mCall,
+            origen: 'Confirmado en Llamada',
+          });
+        }
       });
 
       resumenes.push({
@@ -499,7 +540,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         morososAsignados: morososA.length,
         deudaCarteraBs,
         recaudadoBs,
-        cantidadPagosRecaudados: pagosA.length,
+        cantidadPagosRecaudados: pagosA.length + pagosConfirmadosCallExtra,
       });
     });
 
