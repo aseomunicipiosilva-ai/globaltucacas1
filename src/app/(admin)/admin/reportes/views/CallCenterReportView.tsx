@@ -23,11 +23,22 @@ import {
   Target,
   Shuffle,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  FileText,
+  X,
+  CheckSquare
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { logAudit } from '@/lib/audit';
 import * as xlsx from 'xlsx';
+import {
+  generarReporteCallCenterPDF,
+  generarReporteCallCenterExcel,
+  AnalistaResumenReporte,
+  LlamadaDetalleReporte,
+  PagoRecaudadoReporte,
+  MorosoAsignadoReporte,
+} from '@/lib/reporteCallCenterProfesional';
 
 interface AnalistaRow {
   id: string;
@@ -54,6 +65,7 @@ interface CallCenterConfig {
 export default function CallCenterReportView({ onBack }: { onBack?: () => void }) {
   const [activeTab, setActiveTab] = useState<'analistas' | 'morosos' | 'bitacora'>('analistas');
   const [llamadas, setLlamadas] = useState<any[]>([]);
+  const [pagosAprobados, setPagosAprobados] = useState<any[]>([]);
   const [analistas, setAnalistas] = useState<AnalistaRow[]>([]);
   const [morosos, setMorosos] = useState<MorosoRow[]>([]);
   const [ccConfig, setCcConfig] = useState<CallCenterConfig>({ metas: {}, asignaciones: {} });
@@ -61,6 +73,23 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
   const [configMsg, setConfigMsg] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadingMorosos, setLoadingMorosos] = useState(false);
+
+  // Rango de fechas para Reporte Profesional por Analista
+  const firstOfMonth = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+  })();
+  const todayIso = new Date().toISOString().split('T')[0];
+  const [repFechaDesde, setRepFechaDesde] = useState<string>(firstOfMonth);
+  const [repFechaHasta, setRepFechaHasta] = useState<string>(todayIso);
+
+  // Modal de Asignación de Metas y Selección de Morosos por Analista
+  const [assignModalAnalista, setAssignModalAnalista] = useState<AnalistaRow | null>(null);
+  const [modalSearch, setModalSearch] = useState('');
+  const [modalFilter, setModalFilter] = useState<'disponibles' | 'asignados' | 'todos'>('disponibles');
+  const [modalMetaLlamadas, setModalMetaLlamadas] = useState<number>(30);
+  const [modalMetaCobranza, setModalMetaCobranza] = useState<number>(0);
+  const [modalSelectedIds, setModalSelectedIds] = useState<Set<string>>(new Set());
 
   // Filtros bitácora
   const [search, setSearch] = useState('');
@@ -130,10 +159,25 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         return all;
       };
 
-      const [facsPend, inmsTel] = await Promise.all([
+      const [facsPend, inmsTel, pagosDb] = await Promise.all([
         fetchAll('facturas', 'identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado'])),
-        fetchAll('inmuebles', 'identidad, telefono'),
+        fetchAll('inmuebles', 'identidad, telefono, contribuyente'),
+        fetchAll('pagos_reportados', 'id, identidad, monto, banco, referencia, tipo, estado, created_at, detalles', (q) =>
+          q.in('estado', ['Aprobado', 'Con Diferencia'])
+        ),
       ]);
+
+      const contribNombreMap: Record<string, string> = {};
+      inmsTel.forEach((i: any) => {
+        const k = (i.identidad || '').trim().toUpperCase();
+        if (k && i.contribuyente && !contribNombreMap[k]) contribNombreMap[k] = i.contribuyente;
+      });
+      setPagosAprobados(
+        (pagosDb || []).map((p: any) => ({
+          ...p,
+          _contribuyente: contribNombreMap[(p.identidad || '').trim().toUpperCase()] || p.identidad,
+        }))
+      );
 
       const telMap: Record<string, string> = {};
       inmsTel.forEach((i: any) => {
@@ -263,6 +307,207 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
     const wb = xlsx.utils.book_new();
     xlsx.utils.book_append_sheet(wb, ws, 'Morosos Cobranza');
     xlsx.writeFile(wb, `CallCenter_Morosos_${hoyStr}.xlsx`);
+  };
+
+  const abrirModalAsignacion = (a: AnalistaRow) => {
+    const metaObj = ccConfig.metas[a.usuario] || { llamadasDiarias: 30, cobranzaBs: 0 };
+    const yaAsignados = new Set<string>();
+    Object.entries(ccConfig.asignaciones).forEach(([id, user]) => {
+      if (user === a.usuario) yaAsignados.add(id);
+    });
+    setAssignModalAnalista(a);
+    setModalMetaLlamadas(metaObj.llamadasDiarias);
+    setModalMetaCobranza(metaObj.cobranzaBs);
+    setModalSelectedIds(yaAsignados);
+    setModalSearch('');
+    setModalFilter('disponibles');
+  };
+
+  const guardarModalAsignacion = async () => {
+    if (!assignModalAnalista) return;
+    const u = assignModalAnalista.usuario;
+    const nextAsig: Record<string, string> = { ...ccConfig.asignaciones };
+
+    // Quitar los que antes estaban asignados a este analista y ya no están seleccionados
+    Object.keys(nextAsig).forEach((id) => {
+      if (nextAsig[id] === u && !modalSelectedIds.has(id)) {
+        delete nextAsig[id];
+      }
+    });
+    // Asignar todos los seleccionados a este analista
+    modalSelectedIds.forEach((id) => {
+      nextAsig[id] = u;
+    });
+
+    const nextCfg: CallCenterConfig = {
+      metas: {
+        ...ccConfig.metas,
+        [u]: { llamadasDiarias: modalMetaLlamadas, cobranzaBs: modalMetaCobranza },
+      },
+      asignaciones: nextAsig,
+    };
+    setCcConfig(nextCfg);
+    await guardarConfiguracion(nextCfg);
+    setAssignModalAnalista(null);
+  };
+
+  const normUser = (s: string) => (s || '').replace(/^[A-Z]-/, '').trim().toLowerCase();
+
+  // Construye los datos de llamadas y recaudación real dentro del rango [repFechaDesde, repFechaHasta]
+  const buildDatosReporte = (usuarioFiltro?: string) => {
+    const desde = repFechaDesde ? new Date(repFechaDesde + 'T00:00:00') : null;
+    const hasta = repFechaHasta ? new Date(repFechaHasta + 'T23:59:59.999') : null;
+    const enRango = (fechaStr?: string) => {
+      if (!fechaStr) return true;
+      const d = new Date(fechaStr.length <= 10 ? fechaStr + 'T12:00:00' : fechaStr);
+      if (isNaN(d.getTime())) return true;
+      if (desde && d < desde) return false;
+      if (hasta && d > hasta) return false;
+      return true;
+    };
+
+    const listaAnalistas = usuarioFiltro
+      ? analistas.filter((a) => a.usuario === usuarioFiltro)
+      : analistas;
+
+    const llamadasEnRango: LlamadaDetalleReporte[] = [];
+    const pagosEnRango: PagoRecaudadoReporte[] = [];
+    const morososEnReporte: MorosoAsignadoReporte[] = [];
+    const resumenes: AnalistaResumenReporte[] = [];
+
+    // Pre-procesar pagos aprobados en rango
+    const pagosValidos = pagosAprobados.filter((p) => {
+      let det: any = {};
+      try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch {}
+      const fBase = det.fecha_registro || det.fecha_transaccion || p.created_at;
+      return enRango(fBase);
+    });
+
+    listaAnalistas.forEach((a) => {
+      const uNorm = normUser(a.usuario);
+      const metaObj = ccConfig.metas[a.usuario] || { llamadasDiarias: 30, cobranzaBs: 0 };
+
+      // 1. Llamadas de este analista en el período
+      const callsA = llamadas.filter((l) => {
+        const lUser = normUser(l.creado_por || '');
+        const fBase = l.fecha || l.created_at;
+        return lUser === uNorm && enRango(fBase);
+      });
+
+      let efectivos = 0;
+      let pagosCall = 0;
+      const identidadesLlamadas = new Set<string>();
+      callsA.forEach((l) => {
+        let p: any = {};
+        try { p = typeof l.notas === 'string' ? JSON.parse(l.notas) : (l.notas || {}); } catch {}
+        if (p.contacto_efectivo === true) efectivos++;
+        if (p.logro_pago === true) pagosCall++;
+        if (l.identidad) identidadesLlamadas.add(l.identidad.trim().toUpperCase());
+        llamadasEnRango.push({
+          fecha: l.fecha || (l.created_at ? l.created_at.split('T')[0] : '—'),
+          analista: a.nombre,
+          contribuyente: l.contribuyente || '—',
+          identidad: l.identidad || '—',
+          telefono: p.telefono || '—',
+          contactoEfectivo: p.contacto_efectivo === true,
+          logroPago: p.logro_pago === true,
+          montoCompromiso: Number(l.monto) || 0,
+          observaciones: p.observaciones || l.descripcion || '—',
+        });
+      });
+
+      // 2. Morosos asignados a este analista
+      const morososA = morosos.filter((m) => ccConfig.asignaciones[m.identidad] === a.usuario);
+      const idsCartera = new Set(morososA.map((m) => m.identidad.trim().toUpperCase()));
+      const deudaCarteraBs = morososA.reduce((s, m) => s + m.deudaTotal, 0);
+      morososA.forEach((m) => {
+        morososEnReporte.push({
+          analista: `${a.nombre} (@${a.usuario})`,
+          identidad: m.identidad,
+          contribuyente: m.contribuyente,
+          telefono: m.telefono,
+          recibosPendientes: m.recibosPendientes,
+          deudaTotal: m.deudaTotal,
+        });
+      });
+
+      // 3. Recaudación real: pagos aprobados donde este analista fue cajero/analista O el contribuyente pertenece a su cartera/llamadas
+      const pagosA = pagosValidos.filter((p) => {
+        let det: any = {};
+        try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch {}
+        const cajeroNorm = normUser(det.cajero || '');
+        const analistaNorm = normUser(det.analista || '');
+        const pId = (p.identidad || '').trim().toUpperCase();
+        return cajeroNorm === uNorm || analistaNorm === uNorm || idsCartera.has(pId) || identidadesLlamadas.has(pId);
+      });
+
+      let recaudadoBs = 0;
+      pagosA.forEach((p) => {
+        let det: any = {};
+        try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch {}
+        const mConc = parseFloat(det.monto_conciliado);
+        const montoReal = !isNaN(mConc) && mConc > 0 ? mConc : (parseFloat(p.monto || '0') || 0);
+        recaudadoBs += montoReal;
+        const fechaPago = (det.fecha_transaccion || p.created_at || '').toString().split('T')[0];
+        pagosEnRango.push({
+          fecha: fechaPago || '—',
+          analista: a.nombre,
+          identidad: p.identidad || '—',
+          contribuyente: p._contribuyente || p.identidad || '—',
+          tipo: p.tipo || 'Pago',
+          banco: p.banco || '—',
+          referencia: p.referencia || '—',
+          monto: montoReal,
+          origen: normUser(det.cajero || '') === uNorm ? 'Cobro en Caja' : 'Cartera / Gestión',
+        });
+      });
+
+      resumenes.push({
+        usuario: a.usuario,
+        nombre: a.nombre,
+        rol: a.rol,
+        metaLlamadasDiarias: metaObj.llamadasDiarias,
+        metaCobranzaBs: metaObj.cobranzaBs,
+        totalLlamadas: callsA.length,
+        contactosEfectivos: efectivos,
+        pagosReportadosCall: pagosCall,
+        morososAsignados: morososA.length,
+        deudaCarteraBs,
+        recaudadoBs,
+        cantidadPagosRecaudados: pagosA.length,
+      });
+    });
+
+    const tituloAnalista = usuarioFiltro
+      ? (analistas.find((a) => a.usuario === usuarioFiltro)?.nombre || usuarioFiltro)
+      : 'Todos los Analistas';
+
+    return { tituloAnalista, resumenes, llamadas: llamadasEnRango, pagosRecaudados: pagosEnRango, morososAsignados: morososEnReporte };
+  };
+
+  const handleDescargarReportePDF = (usuarioFiltro?: string) => {
+    const data = buildDatosReporte(usuarioFiltro);
+    generarReporteCallCenterPDF({
+      tituloAnalista: data.tituloAnalista,
+      fechaDesde: repFechaDesde,
+      fechaHasta: repFechaHasta,
+      resumenes: data.resumenes,
+      llamadas: data.llamadas,
+      pagosRecaudados: data.pagosRecaudados,
+    });
+  };
+
+  const handleDescargarReporteExcel = async (usuarioFiltro?: string) => {
+    const data = buildDatosReporte(usuarioFiltro);
+    await generarReporteCallCenterExcel({
+      tituloAnalista: data.tituloAnalista,
+      fechaDesde: repFechaDesde,
+      fechaHasta: repFechaHasta,
+      resumenes: data.resumenes,
+      llamadas: data.llamadas,
+      pagosRecaudados: data.pagosRecaudados,
+      morososAsignados: data.morososAsignados,
+    });
   };
 
   useEffect(() => {
@@ -602,15 +847,49 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
       {/* VISTA 1: ANALISTAS Y METAS INDIVIDUALES */}
       {activeTab === 'analistas' && (
         <div className="bg-white border border-slate-200 rounded-3xl overflow-hidden shadow-xs">
-          <div className="p-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+          <div className="p-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-black text-slate-800 flex items-center gap-2">
                 <Users className="w-4 h-4 text-purple-600" />
-                Gestión de Metas y Cartera por Analista
+                Gestión de Metas, Cartera de Morosos y Recaudación por Analista
               </h2>
               <p className="text-[11px] text-slate-500">
-                Configura la meta diaria de llamadas y la meta de cobranza en Bs. para cada analista activo y supervisa su avance en tiempo real.
+                Asigna metas y selecciona qué usuarios morosos debe llamar cada analista, y genera reportes profesionales de llamadas y recaudación.
               </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <div className="flex items-center gap-1.5 bg-white border border-slate-300 rounded-xl px-2.5 py-1.5">
+                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                <input
+                  type="date"
+                  value={repFechaDesde}
+                  onChange={(e) => setRepFechaDesde(e.target.value)}
+                  className="text-xs font-semibold text-slate-700 outline-none bg-transparent"
+                  title="Desde"
+                />
+                <span className="text-slate-400">—</span>
+                <input
+                  type="date"
+                  value={repFechaHasta}
+                  onChange={(e) => setRepFechaHasta(e.target.value)}
+                  className="text-xs font-semibold text-slate-700 outline-none bg-transparent"
+                  title="Hasta"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleDescargarReportePDF()}
+                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs"
+              >
+                <FileText className="w-3.5 h-3.5" /> Reporte General PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDescargarReporteExcel()}
+                className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" /> Reporte General Excel
+              </button>
             </div>
           </div>
 
@@ -619,13 +898,13 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
               <thead>
                 <tr className="bg-slate-100/80 border-b border-slate-200 text-slate-600 uppercase tracking-wider font-extrabold text-[10px]">
                   <th className="py-3 px-4">Analista</th>
-                  <th className="py-3 px-4">Rol</th>
-                  <th className="py-3 px-4 text-center">Meta Llamadas / Día</th>
-                  <th className="py-3 px-4 text-center">Meta Cobranza (Bs.)</th>
-                  <th className="py-3 px-4">Avance Hoy</th>
-                  <th className="py-3 px-4 text-center">Morosos Asignados</th>
-                  <th className="py-3 px-4 text-right">Deuda Cartera (Bs.)</th>
-                  <th className="py-3 px-4 text-center">Acción</th>
+                  <th className="py-3 px-3 text-center">Meta Llam./Día</th>
+                  <th className="py-3 px-3 text-center">Meta Cobranza (Bs.)</th>
+                  <th className="py-3 px-3">Llamadas (Período)</th>
+                  <th className="py-3 px-3 text-center">Morosos Asignados</th>
+                  <th className="py-3 px-3 text-right">Deuda Cartera</th>
+                  <th className="py-3 px-3 text-right bg-emerald-50/70 text-emerald-800">Recaudado (Bs.)</th>
+                  <th className="py-3 px-4 text-center">Acciones / Reporte</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -638,80 +917,99 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                     <td colSpan={8} className="py-10 text-center text-slate-400">No hay analistas activos registrados.</td>
                   </tr>
                 ) : (
-                  analistas.map((a) => {
-                    const metaObj = ccConfig.metas[a.usuario] || { llamadasDiarias: 30, cobranzaBs: 0 };
-                    const callsHoyAnalista = llamadasHoy.filter((l: any) => (l.creado_por || '').toLowerCase() === a.usuario.toLowerCase());
-                    const pct = Math.min(100, Math.round((callsHoyAnalista.length / (metaObj.llamadasDiarias || 1)) * 100));
-                    const morososDelAnalista = morosos.filter((m) => ccConfig.asignaciones[m.identidad] === a.usuario);
-                    const deudaCartera = morososDelAnalista.reduce((s, m) => s + m.deudaTotal, 0);
+                  (() => {
+                    const datosPeriodo = buildDatosReporte();
+                    return analistas.map((a) => {
+                      const metaObj = ccConfig.metas[a.usuario] || { llamadasDiarias: 30, cobranzaBs: 0 };
+                      const resA = datosPeriodo.resumenes.find((r) => r.usuario === a.usuario);
+                      const callsHoyAnalista = llamadasHoy.filter((l: any) => normUser(l.creado_por || '') === normUser(a.usuario));
+                      const pctLlam = Math.min(100, Math.round((callsHoyAnalista.length / (metaObj.llamadasDiarias || 1)) * 100));
+                      const recaudado = resA?.recaudadoBs || 0;
+                      const pctRec = metaObj.cobranzaBs > 0 ? Math.min(999, Math.round((recaudado / metaObj.cobranzaBs) * 100)) : 0;
 
-                    return (
-                      <tr key={a.id} className="hover:bg-purple-50/30 transition-colors">
-                        <td className="py-3 px-4">
-                          <div className="font-bold text-slate-800">{a.nombre}</div>
-                          <div className="text-[10px] font-mono text-slate-500">@{a.usuario}</div>
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold text-[10px]">
-                            {a.rol}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <input
-                            type="number"
-                            min={0}
-                            max={500}
-                            value={metaObj.llamadasDiarias}
-                            onChange={(e) => updateMetaAnalista(a.usuario, 'llamadasDiarias', parseInt(e.target.value) || 0)}
-                            className="w-20 border border-slate-300 rounded-lg px-2 py-1 text-center font-mono font-bold text-slate-800 focus:border-purple-500 outline-none"
-                          />
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <input
-                            type="number"
-                            min={0}
-                            step="0.01"
-                            value={metaObj.cobranzaBs}
-                            onChange={(e) => updateMetaAnalista(a.usuario, 'cobranzaBs', parseFloat(e.target.value) || 0)}
-                            className="w-32 border border-slate-300 rounded-lg px-2 py-1 text-right font-mono font-bold text-emerald-700 focus:border-emerald-500 outline-none"
-                          />
-                        </td>
-                        <td className="py-3 px-4 min-w-[160px]">
-                          <div className="flex items-center justify-between text-[11px] font-bold mb-1">
-                            <span className="text-slate-700">{callsHoyAnalista.length} / {metaObj.llamadasDiarias}</span>
-                            <span className={pct >= 100 ? 'text-emerald-600' : 'text-purple-700'}>{pct}%</span>
-                          </div>
-                          <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full ${pct >= 100 ? 'bg-emerald-500' : 'bg-purple-600'}`}
-                              style={{ width: `${pct}%` }}
+                      return (
+                        <tr key={a.id} className="hover:bg-purple-50/30 transition-colors">
+                          <td className="py-3 px-4">
+                            <div className="font-bold text-slate-800">{a.nombre}</div>
+                            <div className="text-[10px] font-mono text-slate-500">@{a.usuario} • {a.rol}</div>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <input
+                              type="number"
+                              min={0}
+                              max={500}
+                              value={metaObj.llamadasDiarias}
+                              onChange={(e) => updateMetaAnalista(a.usuario, 'llamadasDiarias', parseInt(e.target.value) || 0)}
+                              className="w-16 border border-slate-300 rounded-lg px-2 py-1 text-center font-mono font-bold text-slate-800 focus:border-purple-500 outline-none"
                             />
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-black font-mono">
-                            {morososDelAnalista.length}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono font-bold text-slate-800">
-                          Bs. {deudaCartera.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMorosoAnalistaFilter(a.usuario);
-                              setMorosoPage(1);
-                              setActiveTab('morosos');
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-800 font-bold text-[11px] transition-colors"
-                          >
-                            Ver Morosos
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={metaObj.cobranzaBs}
+                              onChange={(e) => updateMetaAnalista(a.usuario, 'cobranzaBs', parseFloat(e.target.value) || 0)}
+                              className="w-28 border border-slate-300 rounded-lg px-2 py-1 text-right font-mono font-bold text-emerald-700 focus:border-emerald-500 outline-none"
+                            />
+                          </td>
+                          <td className="py-3 px-3 min-w-[130px]">
+                            <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+                              <span className="text-slate-700">{resA?.totalLlamadas || 0} <span className="text-[10px] font-normal text-slate-400">(hoy: {callsHoyAnalista.length})</span></span>
+                              <span className={pctLlam >= 100 ? 'text-emerald-600' : 'text-purple-700'}>{pctLlam}%</span>
+                            </div>
+                            <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
+                              <div className={`h-full rounded-full ${pctLlam >= 100 ? 'bg-emerald-500' : 'bg-purple-600'}`} style={{ width: `${pctLlam}%` }} />
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-black font-mono">
+                              {resA?.morososAsignados || 0}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono font-semibold text-slate-700 whitespace-nowrap">
+                            Bs. {(resA?.deudaCarteraBs || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                          <td className="py-3 px-3 text-right bg-emerald-50/40 whitespace-nowrap">
+                            <div className="font-mono font-black text-emerald-700">
+                              Bs. {recaudado.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                            <div className="text-[10px] text-emerald-600 font-semibold">
+                              {resA?.cantidadPagosRecaudados || 0} pago(s){metaObj.cobranzaBs > 0 ? ` • ${pctRec}% meta` : ''}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-center whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => abrirModalAsignacion(a)}
+                                className="px-2.5 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-bold text-[11px] inline-flex items-center gap-1 shadow-xs"
+                                title="Asignar meta y seleccionar usuarios morosos para este analista"
+                              >
+                                <CheckSquare className="w-3.5 h-3.5" /> Asignar Morosos
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDescargarReportePDF(a.usuario)}
+                                className="px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px]"
+                                title="Descargar Reporte Profesional PDF de este analista"
+                              >
+                                PDF
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDescargarReporteExcel(a.usuario)}
+                                className="px-2 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-[11px]"
+                                title="Descargar Reporte Profesional Excel de este analista"
+                              >
+                                Excel
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    });
+                  })()
                 )}
               </tbody>
             </table>
@@ -1160,6 +1458,251 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
           </div>
         </div>
       )}
+
+      {/* MODAL DEL SUPERVISOR: ASIGNAR METAS Y SELECCIONAR MOROSOS CON MONTO DE DEUDA */}
+      {assignModalAnalista && (() => {
+        const u = assignModalAnalista.usuario;
+        const listaModal = morosos.filter((m) => {
+          const asigActual = ccConfig.asignaciones[m.identidad] || '';
+          if (modalFilter === 'disponibles' && asigActual && asigActual !== u) return false;
+          if (modalFilter === 'asignados' && !modalSelectedIds.has(m.identidad)) return false;
+          if (modalSearch.trim()) {
+            const q = modalSearch.trim().toLowerCase();
+            return (
+              m.contribuyente.toLowerCase().includes(q) ||
+              m.identidad.toLowerCase().includes(q) ||
+              m.telefono.toLowerCase().includes(q)
+            );
+          }
+          return true;
+        });
+
+        const totalDeudaSeleccionada = morosos
+          .filter((m) => modalSelectedIds.has(m.identidad))
+          .reduce((s, m) => s + m.deudaTotal, 0);
+
+        const toggleId = (id: string) => {
+          setModalSelectedIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            return next;
+          });
+        };
+
+        const seleccionarPrimerosN = (n: number) => {
+          setModalSelectedIds((prev) => {
+            const next = new Set(prev);
+            let added = 0;
+            for (const m of listaModal) {
+              if (!next.has(m.identidad)) {
+                next.add(m.identidad);
+                added++;
+                if (added >= n) break;
+              }
+            }
+            return next;
+          });
+        };
+
+        return (
+          <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+            <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+              {/* Cabecera */}
+              <div className="px-6 py-4 bg-gradient-to-r from-purple-900 to-indigo-900 text-white flex items-center justify-between shrink-0">
+                <div>
+                  <h2 className="text-base font-black flex items-center gap-2">
+                    <CheckSquare className="w-5 h-5 text-emerald-300" />
+                    Asignar Metas y Cartera de Morosos — {assignModalAnalista.nombre} (@{assignModalAnalista.usuario})
+                  </h2>
+                  <p className="text-[11px] text-purple-200 mt-0.5">
+                    Define las metas del analista y selecciona los contribuyentes morosos que debe llamar viendo el monto exacto que debe cada uno.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAssignModalAnalista(null)}
+                  className="p-1.5 rounded-lg hover:bg-white/10 text-white"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Metas + Resumen en vivo */}
+              <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-4 gap-3 shrink-0">
+                <div>
+                  <label className="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">
+                    Meta Llamadas / Día
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={500}
+                    value={modalMetaLlamadas}
+                    onChange={(e) => setModalMetaLlamadas(parseInt(e.target.value) || 0)}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono font-bold text-slate-800 outline-none focus:border-purple-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">
+                    Meta Cobranza (Bs.)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={modalMetaCobranza}
+                    onChange={(e) => setModalMetaCobranza(parseFloat(e.target.value) || 0)}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono font-bold text-emerald-700 outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div className="bg-purple-50 border border-purple-200 rounded-xl p-2.5 flex flex-col justify-center">
+                  <span className="text-[10px] font-bold uppercase text-purple-700">Morosos Seleccionados</span>
+                  <span className="text-xl font-black text-purple-900 font-mono">{modalSelectedIds.size}</span>
+                </div>
+                <div className="bg-rose-50 border border-rose-200 rounded-xl p-2.5 flex flex-col justify-center">
+                  <span className="text-[10px] font-bold uppercase text-rose-700">Deuda Total Asignada</span>
+                  <span className="text-base font-black text-rose-800 font-mono">
+                    Bs. {totalDeudaSeleccionada.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+              </div>
+
+              {/* Barra de búsqueda y selección rápida */}
+              <div className="px-6 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-white shrink-0 text-xs">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    placeholder="Buscar moroso por nombre, RIF/Cédula o teléfono..."
+                    value={modalSearch}
+                    onChange={(e) => setModalSearch(e.target.value)}
+                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs outline-none focus:border-purple-500"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {([
+                    ['disponibles', 'Disponibles / Míos'],
+                    ['asignados', `Seleccionados (${modalSelectedIds.size})`],
+                    ['todos', 'Todos'],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setModalFilter(key)}
+                      className={`px-2.5 py-1.5 rounded-lg font-bold text-[11px] border ${
+                        modalFilter === key
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => seleccionarPrimerosN(10)}
+                    className="px-2.5 py-1.5 rounded-lg font-bold text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
+                  >
+                    +10 Mayores
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setModalSelectedIds(new Set())}
+                    className="px-2.5 py-1.5 rounded-lg font-bold text-[11px] bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  >
+                    Limpiar
+                  </button>
+                </div>
+              </div>
+
+              {/* Lista scrolleable con checkboxes y monto adeudado */}
+              <div className="flex-1 overflow-y-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 bg-slate-100 border-b border-slate-200 text-slate-600 uppercase text-[10px] font-extrabold z-10">
+                    <tr>
+                      <th className="py-2.5 px-4 w-10 text-center">Sel.</th>
+                      <th className="py-2.5 px-3">RIF / Cédula</th>
+                      <th className="py-2.5 px-3">Contribuyente</th>
+                      <th className="py-2.5 px-3">Teléfono</th>
+                      <th className="py-2.5 px-3 text-center">Recibos</th>
+                      <th className="py-2.5 px-4 text-right">Monto que Debe (Bs.)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {listaModal.slice(0, 200).map((m) => {
+                      const checked = modalSelectedIds.has(m.identidad);
+                      const otroAnalista = ccConfig.asignaciones[m.identidad];
+                      return (
+                        <tr
+                          key={m.identidad}
+                          onClick={() => toggleId(m.identidad)}
+                          className={`cursor-pointer transition-colors ${checked ? 'bg-purple-50/80' : 'hover:bg-slate-50'}`}
+                        >
+                          <td className="py-2.5 px-4 text-center">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {}}
+                              className="w-4 h-4 rounded border-slate-300 text-purple-600 focus:ring-purple-500"
+                            />
+                          </td>
+                          <td className="py-2.5 px-3 font-mono font-bold text-slate-800 whitespace-nowrap">{m.identidad}</td>
+                          <td className="py-2.5 px-3 font-semibold text-slate-800 max-w-[260px] truncate">
+                            {m.contribuyente}
+                            {otroAnalista && otroAnalista !== u && (
+                              <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">
+                                Asignado a @{otroAnalista}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">{m.telefono}</td>
+                          <td className="py-2.5 px-3 text-center">
+                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold text-[10px]">
+                              {m.recibosPendientes}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono font-black text-rose-700 whitespace-nowrap">
+                            Bs. {m.deudaTotal.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {listaModal.length === 0 && (
+                      <tr><td colSpan={6} className="py-8 text-center text-slate-400">No se encontraron morosos con ese filtro.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Footer con botón guardar */}
+              <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
+                <span className="text-xs text-slate-600">
+                  Mostrando hasta 200 de <strong>{listaModal.length}</strong> morosos (ordenados de mayor a menor deuda).
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAssignModalAnalista(null)}
+                    className="px-4 py-2 border border-slate-300 bg-white text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-100"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={guardarModalAsignacion}
+                    disabled={savingConfig}
+                    className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-sm"
+                  >
+                    <Save className="w-4 h-4" />
+                    {savingConfig ? 'Guardando...' : `Guardar Meta y ${modalSelectedIds.size} Moroso(s)`}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
