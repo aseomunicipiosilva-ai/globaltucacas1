@@ -31,9 +31,19 @@ interface MorosoItem {
   identidad: string;
   contribuyente: string;
   telefono: string;
+  correo?: string;
+  direccion?: string;
+  sector?: string;
+  clasificacion?: string;
+  actividad?: string;
+  cod_cont?: string;
+  inmueble?: string;
+  mmv_mes?: number;
+  saldo_favor_bs?: number;
   recibosPendientes: number;
   deudaTotal: number;
   mesMasAntiguo: string;
+  recibos?: { referencia: string; emision: string; estado: string; monto: number }[];
 }
 
 interface LlamadaItem {
@@ -109,6 +119,7 @@ export default function CallCenterOperadorPage() {
 
   // Modal de registro de llamada
   const [callTarget, setCallTarget] = useState<MorosoItem | null>(null);
+  const [detailTarget, setDetailTarget] = useState<MorosoItem | null>(null);
   const [contactoEfectivo, setContactoEfectivo] = useState(true);
   const [pagoLogrado, setPagoLogrado] = useState<'si' | 'no'>('si');
   const [montoPagado, setMontoPagado] = useState('');
@@ -215,17 +226,18 @@ export default function CallCenterOperadorPage() {
         return all;
       };
 
-      const [cfgRes, callsAll, facsPend, inmsTel, pagosMes] = await Promise.all([
+      const [cfgRes, callsAll, facsPend, inmsAll, pagosMes, trabRes] = await Promise.all([
         supabase.from('sistema_config').select('valor').eq('id', 'call_center_config').maybeSingle(),
         supabase.from('servicios_especiales').select('*').eq('tipo', 'call_center').order('created_at', { ascending: false }).limit(1000),
-        fetchAll('facturas', 'identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado'])),
-        fetchAll('inmuebles', 'identidad, telefono'),
+        fetchAll('facturas', 'referencia, identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado'])),
+        fetchAll('inmuebles', 'identidad, contribuyente, telefono, correo_electronico, direccion, sector, clasificacion, actividad_principal, cod_cont, inmueble, mmv_mes, saldo_favor_bs'),
         fetchAll('pagos_reportados', 'id, identidad, monto, estado, created_at, detalles', (q) =>
           q.in('estado', ['Aprobado', 'Con Diferencia']).gte('created_at', `${monthPrefix}-01T00:00:00`)
         ),
+        supabase.from('trabajadores').select('usuario, permisos').ilike('usuario', op.usuario).maybeSingle(),
       ]);
 
-      // Parsear metas y asignaciones
+      // Parsear metas y asignaciones (conectado con las metas asignadas por el supervisor en Call Center y fallback a Trabajadores)
       let metas: Record<string, { llamadasDiarias: number; cobranzaBs: number }> = {};
       let asignaciones: Record<string, string> = {};
       if (cfgRes.data?.valor) {
@@ -237,8 +249,11 @@ export default function CallCenterOperadorPage() {
       }
 
       const miMetaKey = Object.keys(metas).find((k) => normUser(k) === uNorm);
-      setMetaLlamadasDiarias(miMetaKey ? (metas[miMetaKey]?.llamadasDiarias ?? 30) : 30);
-      setMetaCobranzaMensual(miMetaKey ? (metas[miMetaKey]?.cobranzaBs ?? 0) : 0);
+      const metaLlam = miMetaKey ? (metas[miMetaKey]?.llamadasDiarias ?? 30) : 30;
+      const metaSupervisorBs = miMetaKey ? (metas[miMetaKey]?.cobranzaBs ?? 0) : 0;
+      const metaTrabajadorBs = Number((trabRes.data?.permisos as any)?.meta_mensual || 0);
+      setMetaLlamadasDiarias(metaLlam);
+      setMetaCobranzaMensual(metaSupervisorBs > 0 ? metaSupervisorBs : metaTrabajadorBs);
 
       // Identidades asignadas a este operador
       const misIdsSet = new Set<string>();
@@ -248,31 +263,56 @@ export default function CallCenterOperadorPage() {
         }
       });
 
-      // Teléfonos por identidad
-      const telMap: Record<string, string> = {};
-      inmsTel.forEach((i: any) => {
+      // Mapa completo de datos de inmuebles por identidad
+      const inmInfoMap: Record<string, any> = {};
+      inmsAll.forEach((i: any) => {
         const k = (i.identidad || '').trim().toUpperCase();
-        if (k && i.telefono && !telMap[k]) telMap[k] = i.telefono;
+        if (!k) return;
+        if (!inmInfoMap[k]) {
+          inmInfoMap[k] = { ...i, _mmvTotal: parseFloat(i.mmv_mes || '0') || 0, _saldoTotal: parseFloat(i.saldo_favor_bs || '0') || 0 };
+        } else {
+          inmInfoMap[k]._mmvTotal += parseFloat(i.mmv_mes || '0') || 0;
+          inmInfoMap[k]._saldoTotal += parseFloat(i.saldo_favor_bs || '0') || 0;
+          if (!inmInfoMap[k].telefono && i.telefono) inmInfoMap[k].telefono = i.telefono;
+          if (!inmInfoMap[k].correo_electronico && i.correo_electronico) inmInfoMap[k].correo_electronico = i.correo_electronico;
+        }
       });
 
-      // Armar lista de morosos asignados a este operador
+      // Armar lista de morosos asignados a este operador con TODOS los datos del contribuyente
       const morMap: Record<string, MorosoItem> = {};
       facsPend.forEach((f: any) => {
         const k = (f.identidad || '').trim().toUpperCase();
         if (!k || !misIdsSet.has(k)) return;
         const m = parseFloat(String(f.monto || '0').replace(/[^0-9.]/g, '')) || 0;
+        const info = inmInfoMap[k] || {};
         if (!morMap[k]) {
           morMap[k] = {
             identidad: (f.identidad || '').trim(),
-            contribuyente: (f.contribuyente || '').trim() || 'Sin nombre',
-            telefono: telMap[k] || '—',
+            contribuyente: (f.contribuyente || info.contribuyente || '').trim() || 'Sin nombre',
+            telefono: info.telefono || '—',
+            correo: info.correo_electronico || '—',
+            direccion: info.direccion || '—',
+            sector: info.sector || '—',
+            clasificacion: info.clasificacion || '—',
+            actividad: info.actividad_principal || '—',
+            cod_cont: info.cod_cont || '—',
+            inmueble: info.inmueble || '—',
+            mmv_mes: info._mmvTotal || 0,
+            saldo_favor_bs: info._saldoTotal || 0,
             recibosPendientes: 0,
             deudaTotal: 0,
             mesMasAntiguo: f.emision || '',
+            recibos: [],
           };
         }
         morMap[k].recibosPendientes += 1;
         morMap[k].deudaTotal += m;
+        morMap[k].recibos?.push({
+          referencia: f.referencia || '—',
+          emision: f.emision || '—',
+          estado: f.estado || 'Pendiente',
+          monto: m,
+        });
         if (f.emision && (!morMap[k].mesMasAntiguo || f.emision < morMap[k].mesMasAntiguo)) {
           morMap[k].mesMasAntiguo = f.emision;
         }
@@ -834,13 +874,23 @@ export default function CallCenterOperadorPage() {
                             )}
                           </td>
                           <td className="py-3 px-4 text-center whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => abrirModalLlamada(m)}
-                              className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs"
-                            >
-                              <Phone className="w-3.5 h-3.5" /> Registrar Llamada
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setDetailTarget(m)}
+                                className="p-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition-colors"
+                                title="Ver ficha y todos los datos del contribuyente"
+                              >
+                                <Eye className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => abrirModalLlamada(m)}
+                                className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs"
+                              >
+                                <Phone className="w-3.5 h-3.5" /> Registrar Llamada
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -1133,6 +1183,141 @@ export default function CallCenterOperadorPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE FICHA COMPLETA DEL CONTRIBUYENTE (OJITO) */}
+      {detailTarget && (
+        <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 z-50" onClick={() => setDetailTarget(null)}>
+          <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="px-6 py-4 bg-gradient-to-r from-slate-900 to-blue-950 text-white flex items-center justify-between shrink-0">
+              <div>
+                <h2 className="text-base font-black flex items-center gap-2">
+                  <Eye className="w-5 h-5 text-sky-300" /> Ficha del Contribuyente
+                </h2>
+                <p className="text-xs text-sky-200 mt-0.5 font-mono">
+                  {detailTarget.identidad} • Cód: {detailTarget.cod_cont || '—'} • Inmueble: {detailTarget.inmueble || '—'}
+                </p>
+              </div>
+              <button type="button" onClick={() => setDetailTarget(null)} className="p-1.5 rounded-lg hover:bg-white/10">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-5 text-xs">
+              {/* Datos principales */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="sm:col-span-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Contribuyente / Razón Social</span>
+                  <span className="text-sm font-black text-slate-800">{detailTarget.contribuyente}</span>
+                </div>
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Teléfono</span>
+                  <div className="flex items-center justify-between gap-2 mt-0.5">
+                    <span className="text-sm font-mono font-bold text-slate-800">{detailTarget.telefono || '—'}</span>
+                    {detailTarget.telefono && detailTarget.telefono !== '—' && (
+                      <div className="flex items-center gap-1.5">
+                        <a href={`tel:${detailTarget.telefono}`} className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-bold text-[10px] hover:bg-blue-200">
+                          Llamar
+                        </a>
+                        <a
+                          href={`https://wa.me/58${detailTarget.telefono.replace(/\D/g, '').replace(/^0/, '')}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px] hover:bg-emerald-200"
+                        >
+                          WhatsApp
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Correo Electrónico</span>
+                  <span className="text-xs font-semibold text-slate-800 break-all">{detailTarget.correo || '—'}</span>
+                </div>
+                <div className="sm:col-span-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Dirección / Sector</span>
+                  <span className="text-xs font-medium text-slate-700">
+                    {detailTarget.direccion || '—'}
+                    {detailTarget.sector && detailTarget.sector !== '—' ? ` (Sector: ${detailTarget.sector})` : ''}
+                  </span>
+                </div>
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Clasificación / Actividad</span>
+                  <span className="font-bold text-slate-800 block">{detailTarget.clasificacion || '—'}</span>
+                  <span className="text-[11px] text-slate-500">{detailTarget.actividad || '—'}</span>
+                </div>
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-slate-400 block">Tarifa Mensual</span>
+                    <span className="text-sm font-mono font-black text-slate-800">{detailTarget.mmv_mes || 0} MMV</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] font-bold uppercase text-emerald-600 block">Saldo a Favor</span>
+                    <span className="text-sm font-mono font-black text-emerald-700">{fmtBs(detailTarget.saldo_favor_bs || 0)}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Desglose de recibos pendientes */}
+              <div className="border border-rose-200 rounded-2xl overflow-hidden">
+                <div className="px-4 py-2.5 bg-rose-50 border-b border-rose-200 flex items-center justify-between">
+                  <span className="font-black text-rose-900">
+                    Recibos Pendientes ({detailTarget.recibosPendientes})
+                  </span>
+                  <span className="font-mono font-black text-rose-700 text-sm">
+                    Total Deuda: {fmtBs(detailTarget.deudaTotal)}
+                  </span>
+                </div>
+                <div className="max-h-48 overflow-y-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="bg-slate-50 text-[10px] uppercase text-slate-500 font-bold border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 px-3">Referencia</th>
+                        <th className="py-2 px-3">Emisión</th>
+                        <th className="py-2 px-3">Estado</th>
+                        <th className="py-2 px-3 text-right">Monto (Bs.)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(detailTarget.recibos || []).map((r, idx) => (
+                        <tr key={idx}>
+                          <td className="py-2 px-3 font-mono font-bold text-slate-700">{r.referencia}</td>
+                          <td className="py-2 px-3 font-mono text-slate-500">{r.emision}</td>
+                          <td className="py-2 px-3">
+                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold text-[10px]">{r.estado}</span>
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono font-bold text-slate-800">{fmtBs(r.monto)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setDetailTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-100"
+              >
+                Cerrar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = detailTarget;
+                  setDetailTarget(null);
+                  abrirModalLlamada(target);
+                }}
+                className="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm"
+              >
+                <Phone className="w-3.5 h-3.5" /> Registrar Llamada
+              </button>
+            </div>
           </div>
         </div>
       )}

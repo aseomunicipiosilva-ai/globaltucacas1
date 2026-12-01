@@ -131,6 +131,15 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         const list = (trabRes.data as AnalistaRow[]).filter(
           (t) => t.usuario && !['super', 'catastro', 'hacienda', 'ricardo'].includes(t.usuario.toLowerCase())
         );
+        if (!list.some((t) => t.usuario.toLowerCase() === 'dzara')) {
+          list.unshift({
+            id: 'master-dzara',
+            nombre: 'David Zara (Master)',
+            usuario: 'dzara',
+            rol: 'Administrador',
+            estado: 'Activo',
+          });
+        }
         setAnalistas(list);
       }
       if (cfgRes.data?.valor) {
