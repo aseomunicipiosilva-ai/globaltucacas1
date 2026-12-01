@@ -63,6 +63,7 @@ interface LlamadaItem {
     fecha_compromiso?: string | null;
     fecha_proximo_contacto?: string | null;
     motivo_no_pago?: string;
+    metodo_pago?: string;
     observaciones?: string;
     analista?: string;
   };
@@ -166,6 +167,7 @@ export default function CallCenterOperadorPage() {
   const [detailTarget, setDetailTarget] = useState<MorosoItem | null>(null);
   const [contactoEfectivo, setContactoEfectivo] = useState(true);
   const [pagoLogrado, setPagoLogrado] = useState<'si' | 'no'>('si');
+  const [metodoPagoCall, setMetodoPagoCall] = useState<'Transferencia' | 'Pago por Débito' | 'Transferencia Web'>('Transferencia');
   const [montoPagado, setMontoPagado] = useState('');
   const [notaMotivo, setNotaMotivo] = useState('');
   const [fechaVolverLlamar, setFechaVolverLlamar] = useState('');
@@ -458,6 +460,7 @@ export default function CallCenterOperadorPage() {
     setCallTarget(m);
     setContactoEfectivo(true);
     setPagoLogrado('si');
+    setMetodoPagoCall('Transferencia');
     setMontoPagado(m.deudaTotal.toFixed(2));
     setNotaMotivo('');
     // Sugerir mañana por defecto si elige "no pagó"
@@ -483,13 +486,14 @@ export default function CallCenterOperadorPage() {
     try {
       const refCall = `CALL-${Date.now().toString().slice(-6)}`;
       const obsFinal = esPago
-        ? (notaMotivo.trim() || 'Contribuyente confirmó y realizó el pago.')
+        ? `[${metodoPagoCall}] ${notaMotivo.trim() || 'Contribuyente confirmó y realizó el pago.'}`
         : notaMotivo.trim();
 
       const payloadNotas = {
         subtipo: 'gestion_telefonica',
         contacto_efectivo: esPago ? true : contactoEfectivo,
         logro_pago: esPago,
+        metodo_pago: esPago ? metodoPagoCall : '',
         telefono: callTarget.telefono === '—' ? '' : callTarget.telefono,
         monto_compromiso: esPago ? (parseFloat(montoPagado) || callTarget.deudaTotal) : 0,
         fecha_compromiso: !esPago ? fechaVolverLlamar : null,
@@ -504,7 +508,7 @@ export default function CallCenterOperadorPage() {
         identidad: callTarget.identidad,
         contribuyente: callTarget.contribuyente,
         descripcion: esPago
-          ? `Call Center (${operador.usuario}): PAGÓ — ${obsFinal}`
+          ? `Call Center (${operador.usuario}): PAGÓ (${metodoPagoCall}) — ${notaMotivo.trim() || 'Cobro confirmado'}`
           : `Call Center (${operador.usuario}): NO PAGÓ — Motivo: ${obsFinal} | Volver a llamar: ${fechaVolverLlamar}`,
         monto: esPago ? (parseFloat(montoPagado) || callTarget.deudaTotal) : 0,
         fecha: todayStr,
@@ -1029,7 +1033,7 @@ export default function CallCenterOperadorPage() {
                         <td className="py-2.5 px-3 whitespace-nowrap">
                           {l.notasParsed.logro_pago ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-                              <CheckCircle2 className="w-3 h-3" /> Pagó ({fmtBs(l.monto)})
+                              <CheckCircle2 className="w-3 h-3" /> Pagó{l.notasParsed.metodo_pago ? ` • ${l.notasParsed.metodo_pago}` : ''} ({fmtBs(l.monto)})
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
@@ -1151,6 +1155,25 @@ export default function CallCenterOperadorPage() {
 
               {pagoLogrado === 'si' ? (
                 <div className="space-y-3 bg-emerald-50/60 border border-emerald-200 rounded-2xl p-4">
+                  <div>
+                    <label className="block text-xs font-bold text-emerald-900 mb-1.5">¿Cómo realizó el pago? *</label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['Transferencia', 'Pago por Débito', 'Transferencia Web'] as const).map((met) => (
+                        <button
+                          key={met}
+                          type="button"
+                          onClick={() => setMetodoPagoCall(met)}
+                          className={`py-2 px-2 rounded-xl border-2 text-[11px] font-black transition-all ${
+                            metodoPagoCall === met
+                              ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                              : 'border-emerald-200 bg-white text-emerald-900 hover:bg-emerald-50'
+                          }`}
+                        >
+                          {met}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <div>
                     <label className="block text-xs font-bold text-emerald-900 mb-1">Monto Pagado / Cobrado (Bs.)</label>
                     <input
