@@ -74,7 +74,7 @@ export default function LicenciasHaciendaPage() {
         .limit(400);
 
       if (prData) {
-        prData.forEach((pr: any) => {
+        prData.filter((pr: any) => esContribuyenteHacienda(pr)).forEach((pr: any) => {
           const match = pr.nota?.match(/Patente:\s*([A-Za-z0-9\-_]+)/i);
           if (match && match[1] && match[1].toUpperCase() !== 'SN' && match[1].toUpperCase() !== 'NO') {
             const patNum = match[1].trim();
@@ -112,7 +112,7 @@ export default function LicenciasHaciendaPage() {
         .limit(200);
 
       if (inms) {
-        inms.forEach((inm: any) => {
+        deduplicarContribuyentes(inms.filter((inm: any) => esContribuyenteHacienda(inm))).forEach((inm: any) => {
           if (!items.some(it => it.identidad === inm.identidad || it.patente === inm.patente)) {
             const fechaEmision = inm.created_at ? inm.created_at.split('T')[0] : '2026-01-01';
             const d = new Date(fechaEmision);

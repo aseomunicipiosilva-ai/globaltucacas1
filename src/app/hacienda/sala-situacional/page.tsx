@@ -233,6 +233,8 @@ export default function SalaSituacionalHaciendaPage() {
 
           if (lat && lng && !isNaN(lat) && !isNaN(lng)) {
             const tipoFormateado = clasificarPR(r);
+            // En el módulo de Hacienda no se muestran usuarios residenciales
+            if (tipoFormateado === 'Residencial') return;
             const isCondo = tipoFormateado === 'Condominio';
 
             puntosMap.push({
@@ -270,6 +272,8 @@ export default function SalaSituacionalHaciendaPage() {
           const jitterLng = ((idx * 49297 + 9301) % 233280 / 233280 - 0.5) * 0.007;
 
           const tipoFinal = clasificarInmueble(inm);
+          // En el módulo de Hacienda no se muestran usuarios residenciales
+          if (tipoFinal === 'Residencial') return;
           const isCondo = tipoFinal === 'Condominio';
 
           puntosMap.push({
@@ -417,20 +421,6 @@ export default function SalaSituacionalHaciendaPage() {
           <p className="text-2xl font-black text-purple-400 mt-1">{stats.cond}</p>
           <span className="text-[10px] text-stone-500">Conjuntos / Edificios</span>
         </div>
-
-        <div 
-          onClick={() => setFiltroTipo('Residencial')}
-          className={`p-4 rounded-xl border transition-all cursor-pointer ${
-            filtroTipo === 'Residencial' ? 'bg-stone-800 border-emerald-500 shadow-lg' : 'bg-stone-950 border-stone-800 hover:bg-stone-900'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-emerald-400 font-bold uppercase">Residenciales</span>
-            <Home className="w-4 h-4 text-emerald-400" />
-          </div>
-          <p className="text-2xl font-black text-emerald-400 mt-1">{stats.res}</p>
-          <span className="text-[10px] text-stone-500">Viviendas familiares</span>
-        </div>
       </div>
 
       {/* ── BARRA DE BÚSQUEDA Y FILTROS ── */}
@@ -455,7 +445,7 @@ export default function SalaSituacionalHaciendaPage() {
           <span className="text-xs font-bold text-stone-400 uppercase tracking-wider flex items-center gap-1 shrink-0">
             <Filter className="w-3.5 h-3.5" /> Filtrar:
           </span>
-          {(['TODOS', 'Comercial', 'Condominio', 'Residencial'] as const).map(tipo => (
+          {(['TODOS', 'Comercial', 'Condominio'] as const).map(tipo => (
             <button
               key={tipo}
               onClick={() => setFiltroTipo(tipo)}

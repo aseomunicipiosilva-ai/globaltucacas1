@@ -15,6 +15,7 @@ import {
   DollarSign
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { esContribuyenteHacienda, deduplicarContribuyentes } from '@/lib/filtroHacienda';
 
 export default function HaciendaDashboard() {
   const [stats, setStats] = useState({
@@ -31,18 +32,22 @@ export default function HaciendaDashboard() {
       try {
         const { data: inms } = await supabase
           .from('inmuebles')
-          .select('id, clasificacion, deuda_mmv, deuda_congelada_bs');
+          .select('id, identidad, contribuyente, clasificacion, tipo, actividad_principal, patente, deuda_mmv, deuda_congelada_bs');
 
         if (inms) {
+          const soloHacienda = deduplicarContribuyentes(inms.filter((i: any) => esContribuyenteHacienda(i)));
           let com = 0;
           let ind = 0;
           let deudaAseo = 0;
           let solventes = 0;
 
-          inms.forEach((i: any) => {
+          soloHacienda.forEach((i: any) => {
             const cls = (i.clasificacion || '').toUpperCase();
-            if (cls.includes('COMERCIAL') || cls.includes('TIPO D') || cls.includes('TIPO B') || cls.includes('TIPO C')) com++;
-            if (cls.includes('INDUSTRIAL')) ind++;
+            if (cls.includes('INDUSTRIAL')) {
+              ind++;
+            } else {
+              com++;
+            }
 
             const dMMV = parseFloat(i.deuda_mmv || '0');
             const dCong = parseFloat(i.deuda_congelada_bs || '0');
@@ -56,7 +61,7 @@ export default function HaciendaDashboard() {
           setStats({
             totalComercial: com,
             totalIndustrial: ind,
-            totalContribuyentes: inms.length,
+            totalContribuyentes: soloHacienda.length,
             solventeCount: solventes,
             conDeudaAseo: deudaAseo
           });

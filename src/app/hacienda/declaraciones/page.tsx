@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Calculator, Search, AlertCircle, CheckCircle2, ShieldCheck, DollarSign } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { verificarSolvenciaAseo } from '@/lib/solvenciaAseo';
+import { esContribuyenteHacienda } from '@/lib/filtroHacienda';
 
 export default function DeclaracionesHaciendaPage() {
   const [rif, setRif] = useState('');
@@ -19,19 +20,24 @@ export default function DeclaracionesHaciendaPage() {
     setLoading(true);
     setCalculo(null);
     try {
-      const { data } = await supabase
+      const { data: rows } = await supabase
         .from('inmuebles')
         .select('*')
         .ilike('identidad', `%${rif.trim()}%`)
-        .limit(1)
-        .maybeSingle();
+        .limit(10);
+
+      const data = (rows || []).find((i: any) => esContribuyenteHacienda(i));
 
       if (data) {
         setEmpresa(data);
         const solv = await verificarSolvenciaAseo(data.identidad);
         setSolvenciaAseo(solv);
+      } else if (rows && rows.length > 0) {
+        setEmpresa(null);
+        alert('El inmueble consultado corresponde a un usuario residencial y no aplica para declaraciones en Hacienda.');
       } else {
-        alert('Contribuyente no encontrado en el padrón.');
+        setEmpresa(null);
+        alert('Contribuyente comercial no encontrado en el padrón.');
       }
     } catch (e: any) {
       alert('Error: ' + e.message);

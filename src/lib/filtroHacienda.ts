@@ -1,7 +1,7 @@
 /**
  * Utilidades para filtrado y deduplicación de contribuyentes de Hacienda Municipal.
  * En Hacienda (ISAE, Patentes y Tasas Comerciales/Industriales) NO aplican
- * los condominios residenciales ni edificios residenciales comunes.
+ * los usuarios residenciales, viviendas, casas, apartamentos ni condominios residenciales.
  */
 
 export function normalizarIdentidad(identidad?: string | null): string {
@@ -13,45 +13,68 @@ export function esCondominioResidencial(item: any): boolean {
   if (!item) return false;
   const nombre = (item.contribuyente || item.propietario || '').toLowerCase();
   const act = (item.actividad_principal || item.actividad || '').toLowerCase();
-  const tipo = (item.tipo || '').toLowerCase();
-  const cls = (item.clasificacion || '').toUpperCase();
+  const tipo = (item.tipo || '').toLowerCase().trim();
+  const cls = (item.clasificacion || '').toUpperCase().trim();
 
-  // 1. Actividad explícita de área común o condominio residencial
-  if (act.includes('condominio residencial') || act.includes('área común') || act.includes('area comun')) {
+  // 1. Actividad explícita de área común, vivienda o residencial
+  if (
+    act.includes('condominio residencial') ||
+    act.includes('área común') ||
+    act.includes('area comun') ||
+    act.includes('residencial') ||
+    act.includes('vivienda') ||
+    act.includes('tipo iii: casas')
+  ) {
     return true;
   }
 
-  // 2. Tipo inmueble apartamento
-  if (tipo === 'apartamento') {
+  const esComercialTuristico = (
+    nombre.includes('posada') ||
+    nombre.includes('hotel') ||
+    nombre.includes('comercial') ||
+    act.includes('posada') ||
+    act.includes('hotel') ||
+    act.includes('comercio') ||
+    tipo === 'local / oficina' ||
+    tipo === 'condominio comercial'
+  );
+
+  // 2. Tipo inmueble residencial (apartamento, casa, vivienda, quinta, villa, penthouse, townhouse, residencial)
+  const esTipoResidencial = (
+    tipo === 'apartamento' ||
+    tipo === 'casa' ||
+    tipo === 'vivienda' ||
+    tipo === 'residencial' ||
+    tipo.includes('residencial') ||
+    tipo.includes('casas') ||
+    tipo.includes('vivienda') ||
+    tipo.includes('quinta') ||
+    tipo.includes('villa') ||
+    tipo.includes('penthouse') ||
+    tipo.includes('pentnhouse') ||
+    tipo.includes('town')
+  );
+
+  if (esTipoResidencial && !esComercialTuristico) {
     return true;
   }
 
   // 3. Nombres que indican conjunto o edificio residencial (a menos que sea posada/hotel)
   const esNombreResidencial = (
-    nombre.includes('condominio') || 
-    nombre.includes('conjunto residencial') || 
-    nombre.includes('residencias ') || 
+    nombre.includes('condominio') ||
+    nombre.includes('conjunto residencial') ||
+    nombre.includes('residencias ') ||
     nombre.includes('residencia ') ||
     nombre.includes('resd ') ||
     nombre.includes('edificio ')
-  );
-
-  const esComercialTuristico = (
-    nombre.includes('posada') || 
-    nombre.includes('hotel') || 
-    nombre.includes('comercial') || 
-    act.includes('posada') || 
-    act.includes('hotel') ||
-    act.includes('comercio') ||
-    tipo === 'local / oficina'
   );
 
   if (esNombreResidencial && !esComercialTuristico) {
     return true;
   }
 
-  // 4. Tipo C que sea estrictamente residencial
-  if (cls === 'TIPO C' && !esComercialTuristico) {
+  // 4. Tipo C o Condominio que sea estrictamente residencial
+  if ((cls === 'TIPO C' || cls.includes('CONDOMINIO')) && !esComercialTuristico) {
     return true;
   }
 
@@ -69,18 +92,31 @@ export function esContribuyenteHacienda(item: any): boolean {
 
   const cls = (item.clasificacion || '').toUpperCase();
   const act = (item.actividad_principal || item.actividad || '').toUpperCase();
-  const nom = (item.contribuyente || '').toUpperCase();
+  const tipo = (item.tipo || '').toUpperCase();
 
   // Si tiene patente asignada es sujeto de hacienda
   if (item.patente && item.patente !== 'SN' && item.patente !== 'S/N') return true;
 
-  // Clasificaciones comerciales o industriales
-  if (cls.includes('COMERCIAL') || cls.includes('INDUSTRIAL') || cls.includes('TIPO D') || cls.includes('TIPO B')) {
+  // Clasificaciones o tipos comerciales o industriales
+  if (
+    cls.includes('COMERCIAL') ||
+    cls.includes('INDUSTRIAL') ||
+    cls.includes('TIPO D') ||
+    cls.includes('TIPO B') ||
+    tipo.includes('COMERCIAL') ||
+    tipo.includes('INDUSTRIAL') ||
+    tipo.includes('LOCAL') ||
+    tipo.includes('OFICINA') ||
+    tipo.includes('HOTEL') ||
+    tipo.includes('POSADA') ||
+    tipo.includes('GALPÓN') ||
+    tipo.includes('GALPON')
+  ) {
     return true;
   }
 
   // Si su actividad económica es comercial o industrial
-  if (act && act !== 'NO APLICA' && !act.includes('CONDOMINIO') && !act.includes('RESIDENCIAL')) {
+  if (act && act !== 'NO APLICA' && !act.includes('CONDOMINIO') && !act.includes('RESIDENCIAL') && !act.includes('VIVIENDA')) {
     return true;
   }
 

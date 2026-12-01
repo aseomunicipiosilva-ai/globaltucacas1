@@ -119,7 +119,7 @@ export default function DocumentosHaciendaPage() {
         .or('patente_doc.not.is.null,rif_doc.not.is.null,cedula_doc.not.is.null');
 
       if (prData) {
-        prData.forEach((pr: any) => {
+        prData.filter((pr: any) => esContribuyenteHacienda(pr)).forEach((pr: any) => {
           if (pr.patente_doc) {
             items.push({
               id: `pr-pat-${pr.id}`,
@@ -169,8 +169,8 @@ export default function DocumentosHaciendaPage() {
         .order('contribuyente', { ascending: true });
 
       if (inms) {
-        setInmueblesList(inms);
         const validos = deduplicarContribuyentes(inms.filter(i => esContribuyenteHacienda(i)));
+        setInmueblesList(validos);
 
         validos.forEach((inm: any) => {
           if (inm.doc_registro_url) {

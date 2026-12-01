@@ -159,7 +159,7 @@ export default function HaciendaCajaPage() {
   const buscarContribuyentes = async () => {
     setLoading(true);
     try {
-      let query = supabase.from('inmuebles').select('*').limit(200);
+      let query = supabase.from('inmuebles').select('*').limit(1000);
 
       if (searchTerm.trim()) {
         const term = searchTerm.trim();

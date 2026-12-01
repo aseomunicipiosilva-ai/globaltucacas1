@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import { esContribuyenteHacienda, deduplicarContribuyentes } from '@/lib/filtroHacienda';
 import { 
   BarChart3, 
   Download, 
@@ -97,14 +98,15 @@ export default function ReportesHaciendaPage() {
       }
       setPagosHacienda(consolidados);
 
-      // 2. Cargar inmuebles comerciales e industriales
+      // 2. Cargar inmuebles comerciales e industriales (excluyendo residenciales)
       const { data: inms } = await supabase
         .from('inmuebles')
         .select('*')
-        .limit(300);
+        .limit(1000);
 
       if (inms) {
-        setInmuebles(inms);
+        const soloHacienda = deduplicarContribuyentes(inms.filter((i: any) => esContribuyenteHacienda(i)));
+        setInmuebles(soloHacienda);
       }
     } catch (e) {
       console.error('Error cargando datos de reporte:', e);
