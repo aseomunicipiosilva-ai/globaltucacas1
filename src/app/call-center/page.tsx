@@ -926,28 +926,6 @@ export default function CallCenterOperadorPage() {
                               >
                                 <Eye className="w-4 h-4" />
                               </button>
-                              {getWhatsAppUrl(m.telefono, m.contribuyente, m.deudaTotal, m.recibosPendientes) && (
-                                <a
-                                  href={getWhatsAppUrl(m.telefono, m.contribuyente, m.deudaTotal, m.recibosPendientes)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-sm"
-                                  title="Escribir o llamar por WhatsApp"
-                                >
-                                  <MessageSquare className="w-4 h-4" /> WhatsApp
-                                </a>
-                              )}
-                              {getWhatsAppUrl(m.telefono, m.contribuyente, m.deudaTotal, m.recibosPendientes) && (
-                                <a
-                                  href={getWhatsAppUrl(m.telefono, m.contribuyente, m.deudaTotal, m.recibosPendientes)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs inline-flex items-center gap-1.5 shadow-sm"
-                                  title="Escribir o llamar por WhatsApp"
-                                >
-                                  <MessageSquare className="w-4 h-4" /> WhatsApp
-                                </a>
-                              )}
                               <button
                                 type="button"
                                 onClick={() => abrirModalLlamada(m)}
