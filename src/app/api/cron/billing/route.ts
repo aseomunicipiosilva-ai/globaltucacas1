@@ -79,11 +79,11 @@ export async function GET(request: Request) {
       .filter((inm: any) => inm.inmueble)
       .map((inm: any) => `CM-${inm.inmueble}-${periodoKey}`);
 
-    // Buscar referencias que ya existen (formato CM-I-)
+    // Buscar TODAS las referencias que ya existen para este período
     const { data: existentesNuevo } = await supabase
       .from('facturas')
       .select('referencia, identidad')
-      .in('referencia', todasLasRefs);
+      .like('referencia', `%-${periodoKey}`);
 
     // Buscar referencias en formato viejo (CM-C-{cod_cont}) para el mismo período
     const { data: existentesViejo } = await supabase
@@ -111,14 +111,23 @@ export async function GET(request: Request) {
     const inmueblesAActualizar: { id: string; nuevaDeudaMmv: number }[] = [];
 
     for (const inm of inmuebles) {
-      if (!inm.inmueble) continue;
+      if (!inm.inmueble && !inm.cod_cont) continue;
       const cant = parseFloat(inm.cant_inmuebles) || 1;
       const mmv  = parseFloat(inm.mmv_mes) || 0;
       if (mmv <= 0) continue;
 
-      const refFactura = `CM-${inm.inmueble}-${periodoKey}`;
+      const inmLabel = (inm.inmueble || '').trim();
+      const esGenerico = !inmLabel || /^(principal|inmueble\s*\d*|local\s*\d*)$/i.test(inmLabel);
+      let refFactura = `CM-${inmLabel}-${periodoKey}`;
+      if (esGenerico) {
+        const baseCod = (inm.cod_cont || inm.identidad || String(inm.id)).replace(/\s+/g, '');
+        const esMulti = (inmueblesXidentidad[inm.identidad] || 0) > 1;
+        refFactura = esMulti && inmLabel
+          ? `CM-${baseCod}-${inmLabel.replace(/\s+/g, '')}-${periodoKey}`
+          : `CM-${baseCod}-${periodoKey}`;
+      }
 
-      // Skip si ya existe en formato nuevo CM-I-
+      // Skip si ya existe en formato nuevo CM-I- o por cod_cont
       if (refsExistentes.has(refFactura)) continue;
 
       // Skip si existe recibo vieja CM-C- Y el contribuyente tiene un solo inmueble
