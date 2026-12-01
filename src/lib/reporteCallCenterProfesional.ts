@@ -28,6 +28,7 @@ export interface LlamadaDetalleReporte {
   contactoEfectivo: boolean;
   logroPago: boolean;
   montoCompromiso: number;
+  fechaProximoContacto?: string;
   observaciones: string;
 }
 
@@ -222,20 +223,20 @@ export function generarReporteCallCenterPDF(params: {
   } else {
     autoTable(doc, {
       startY: y + 8,
-      head: [['Fecha', 'Analista', 'Contribuyente', 'Teléfono', 'Contacto', 'Pago', 'Observaciones']],
+      head: [['Fecha', 'Analista', 'Contribuyente', 'Contacto', 'Pago', 'Próx. Llamada', 'Nota / Motivo']],
       body: llamadas.slice(0, 150).map((l) => [
         l.fecha,
         l.analista,
-        `${l.contribuyente} (${l.identidad})`.slice(0, 30),
-        l.telefono || '—',
+        `${l.contribuyente} (${l.identidad})`.slice(0, 28),
         l.contactoEfectivo ? 'SÍ' : 'NO',
         l.logroPago ? 'SÍ' : 'NO',
-        (l.observaciones || '—').slice(0, 45),
+        l.fechaProximoContacto || '—',
+        (l.observaciones || '—').slice(0, 48),
       ]),
       theme: 'striped',
       headStyles: { fillColor: [88, 28, 135], textColor: 255, fontSize: 7.5 },
-      styles: { fontSize: 7.5, cellPadding: 3 },
-      columnStyles: { 4: { halign: 'center' }, 5: { halign: 'center' } },
+      styles: { fontSize: 7.2, cellPadding: 3 },
+      columnStyles: { 3: { halign: 'center' }, 4: { halign: 'center' }, 5: { halign: 'center' } },
       margin: { left: 40, right: 40 },
     });
   }
@@ -334,27 +335,27 @@ export async function generarReporteCallCenterExcel(params: {
   ws2.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF581C87' } };
   ws2.getRow(1).height = 26;
 
-  const h2 = ['#', 'FECHA', 'ANALISTA', 'RIF / CÉDULA', 'CONTRIBUYENTE', 'TELÉFONO', 'CONTACTO EFECTIVO', 'LOGRÓ PAGO', 'OBSERVACIONES'];
+  const h2 = ['#', 'FECHA', 'ANALISTA', 'RIF / CÉDULA', 'CONTRIBUYENTE', 'TELÉFONO', 'CONTACTO EFECTIVO', 'LOGRÓ PAGO', 'PRÓX. LLAMADA', 'NOTA / MOTIVO'];
   const hr2 = ws2.getRow(3);
   h2.forEach((txt, i) => {
     const c = hr2.getCell(i + 1);
     c.value = txt;
     c.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
     c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E293B' } };
-    c.alignment = { vertical: 'middle', horizontal: i === 0 || i === 6 || i === 7 ? 'center' : 'left' };
+    c.alignment = { vertical: 'middle', horizontal: i === 0 || i === 6 || i === 7 || i === 8 ? 'center' : 'left' };
   });
   hr2.height = 22;
 
   llamadas.forEach((l, idx) => {
     const row = ws2.getRow(4 + idx);
-    [idx + 1, l.fecha, l.analista, l.identidad, l.contribuyente, l.telefono, l.contactoEfectivo ? 'SÍ' : 'NO', l.logroPago ? 'SÍ' : 'NO', l.observaciones].forEach((v, cIdx) => {
+    [idx + 1, l.fecha, l.analista, l.identidad, l.contribuyente, l.telefono, l.contactoEfectivo ? 'SÍ' : 'NO', l.logroPago ? 'SÍ' : 'NO', l.fechaProximoContacto || '—', l.observaciones].forEach((v, cIdx) => {
       const cell = row.getCell(cIdx + 1);
       cell.value = v;
       cell.font = { name: 'Calibri', size: 9.5 };
-      cell.alignment = { vertical: 'middle', horizontal: cIdx === 0 || cIdx === 6 || cIdx === 7 ? 'center' : 'left' };
+      cell.alignment = { vertical: 'middle', horizontal: cIdx === 0 || cIdx === 6 || cIdx === 7 || cIdx === 8 ? 'center' : 'left' };
     });
   });
-  ws2.columns = [{ width: 7 }, { width: 14 }, { width: 16 }, { width: 16 }, { width: 30 }, { width: 16 }, { width: 18 }, { width: 14 }, { width: 42 }];
+  ws2.columns = [{ width: 7 }, { width: 14 }, { width: 16 }, { width: 16 }, { width: 30 }, { width: 16 }, { width: 18 }, { width: 14 }, { width: 16 }, { width: 42 }];
 
   // ── HOJA 3: RECAUDACIÓN LOGRADA ──
   const ws3 = wb.addWorksheet('Recaudación Lograda', { properties: { tabColor: { argb: 'FF059669' } } });

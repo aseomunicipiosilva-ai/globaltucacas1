@@ -412,7 +412,8 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
           contactoEfectivo: p.contacto_efectivo === true,
           logroPago: p.logro_pago === true,
           montoCompromiso: Number(l.monto) || 0,
-          observaciones: p.observaciones || l.descripcion || '—',
+          fechaProximoContacto: p.fecha_proximo_contacto || p.fecha_compromiso || '—',
+          observaciones: p.observaciones || p.motivo_no_pago || l.descripcion || '—',
         });
       });
 
