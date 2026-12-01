@@ -318,6 +318,21 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
     xlsx.writeFile(wb, `CallCenter_Morosos_${hoyStr}.xlsx`);
   };
 
+  const handleReiniciarMetas = async () => {
+    if (
+      !confirm(
+        '¿Estás seguro de REINICIAR TODAS LAS METAS Y ASIGNACIONES del mes? Todos los analistas quedarán en 0 y los morosos quedarán disponibles para volver a asignarse.'
+      )
+    ) {
+      return;
+    }
+    const emptyCfg: CallCenterConfig = { metas: {}, asignaciones: {} };
+    setCcConfig(emptyCfg);
+    await guardarConfiguracion(emptyCfg);
+    setConfigMsg('Metas y asignaciones reiniciadas correctamente.');
+    setTimeout(() => setConfigMsg(''), 3500);
+  };
+
   const abrirModalAsignacion = (a: AnalistaRow) => {
     const metaObj = ccConfig.metas[a.usuario] || { llamadasDiarias: 30, cobranzaBs: 0 };
     const yaAsignados = new Set<string>();
@@ -610,23 +625,27 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
     return true;
   });
 
-  // Estadísticas y Metas Diarias (REQ-CC-03)
+  // Estadísticas y Metas Mensuales (REQ-CC-03)
   const hoyStr = new Date().toISOString().split('T')[0];
+  const mesPrefix = hoyStr.slice(0, 7);
   const llamadasHoy = llamadas.filter((l: any) => (l.fecha === hoyStr || (l.created_at && l.created_at.startsWith(hoyStr))));
-  const llamadasHoyAnalista = llamadasHoy.filter((l: any) => (l.creado_por || '').toLowerCase() === currentUser.toLowerCase());
+  const llamadasMes = llamadas.filter((l: any) => ((l.fecha || l.created_at || '').startsWith(mesPrefix)));
+  const llamadasMesAnalista = llamadasMes.filter((l: any) => normUser(l.creado_por || '') === normUser(currentUser));
   
-  const totalHoy = llamadasHoyAnalista.length;
-  const porcentajeAvance = Math.min(100, Math.round((totalHoy / (metaDiaria || 1)) * 100));
+  const miMetaMesUser = Object.entries(ccConfig.metas).find(([k]) => normUser(k) === normUser(currentUser))?.[1]?.llamadasDiarias;
+  const metaMesDisplay = miMetaMesUser && miMetaMesUser > 0 ? miMetaMesUser : metaDiaria;
+  const totalHoy = llamadasMesAnalista.length;
+  const porcentajeAvance = Math.min(100, Math.round((totalHoy / (metaMesDisplay || 1)) * 100));
 
-  // Conteo de contactos efectivos y pagos
-  const efectivosHoy = llamadasHoyAnalista.filter((l: any) => {
+  // Conteo de contactos efectivos y pagos del mes
+  const efectivosHoy = llamadasMesAnalista.filter((l: any) => {
     try {
       const p = typeof l.notas === 'string' ? JSON.parse(l.notas) : (l.notas || {});
       return p.contacto_efectivo === true;
     } catch { return false; }
   }).length;
 
-  const pagosHoy = llamadasHoyAnalista.filter((l: any) => {
+  const pagosHoy = llamadasMesAnalista.filter((l: any) => {
     try {
       const p = typeof l.notas === 'string' ? JSON.parse(l.notas) : (l.notas || {});
       return p.logro_pago === true;
@@ -721,20 +740,20 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
 
       {/* TABLERO DE METAS Y AVANCE DIARIO POR ANALISTA (REQ-CC-03) */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        {/* Tarjeta de Meta y Porcentaje */}
+        {/* Tarjeta de Meta Mensual y Porcentaje */}
         <div className="md:col-span-2 bg-gradient-to-br from-purple-900 to-indigo-950 text-white p-5 rounded-3xl shadow-xl flex flex-col justify-between relative overflow-hidden">
           <div className="flex items-center justify-between mb-2 z-10">
             <span className="text-xs uppercase tracking-wider font-extrabold text-purple-300 flex items-center gap-1.5">
               <TrendingUp className="w-4 h-4 text-purple-400" />
-              Meta Diaria del Analista ({currentUser})
+              Meta Mensual del Analista ({currentUser})
             </span>
             <div className="flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded-lg text-xs">
-              <span className="text-[10px] text-purple-200">Meta:</span>
+              <span className="text-[10px] text-purple-200">Meta/Mes:</span>
               <input
                 type="number"
-                min="5"
-                max="200"
-                value={metaDiaria}
+                min="1"
+                max="1000"
+                value={metaMesDisplay}
                 onChange={e => setMetaDiaria(parseInt(e.target.value) || 30)}
                 className="w-12 bg-transparent text-white font-bold text-center border-b border-purple-400 focus:outline-none"
               />
@@ -743,7 +762,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
 
           <div className="my-2 z-10">
             <div className="flex items-baseline justify-between mb-1">
-              <span className="text-3xl font-black text-white">{totalHoy} <span className="text-sm font-semibold text-purple-300">/ {metaDiaria} llamadas</span></span>
+              <span className="text-3xl font-black text-white">{totalHoy} <span className="text-sm font-semibold text-purple-300">/ {metaMesDisplay} llamadas al mes</span></span>
               <span className="text-2xl font-black text-emerald-400">{porcentajeAvance}%</span>
             </div>
 
@@ -841,15 +860,27 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
             </span>
           )}
           {(activeTab === 'analistas' || activeTab === 'morosos') && (
-            <button
-              type="button"
-              onClick={() => guardarConfiguracion()}
-              disabled={savingConfig}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
-            >
-              <Save className="w-4 h-4" />
-              {savingConfig ? 'Guardando...' : 'Guardar Metas y Asignaciones'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={handleReiniciarMetas}
+                disabled={savingConfig}
+                className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 disabled:opacity-50 text-xs font-bold flex items-center gap-1.5 transition-all"
+                title="Reiniciar todas las metas a 0 y liberar los morosos asignados"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Reiniciar Metas
+              </button>
+              <button
+                type="button"
+                onClick={() => guardarConfiguracion()}
+                disabled={savingConfig}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
+              >
+                <Save className="w-4 h-4" />
+                {savingConfig ? 'Guardando...' : 'Guardar Metas y Asignaciones'}
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -908,9 +939,9 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
               <thead>
                 <tr className="bg-slate-100/80 border-b border-slate-200 text-slate-600 uppercase tracking-wider font-extrabold text-[10px]">
                   <th className="py-3 px-4">Analista</th>
-                  <th className="py-3 px-3 text-center">Meta Llam./Día</th>
+                  <th className="py-3 px-3 text-center">Meta / Mes</th>
                   <th className="py-3 px-3 text-center">Meta Cobranza (Bs.)</th>
-                  <th className="py-3 px-3">Llamadas (Período)</th>
+                  <th className="py-3 px-3">Llamadas (Mes)</th>
                   <th className="py-3 px-3 text-center">Morosos Asignados</th>
                   <th className="py-3 px-3 text-right">Deuda Cartera</th>
                   <th className="py-3 px-3 text-right bg-emerald-50/70 text-emerald-800">Recaudado (Bs.)</th>
@@ -932,8 +963,8 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                     return analistas.map((a) => {
                       const metaObj = ccConfig.metas[a.usuario] || { llamadasDiarias: 30, cobranzaBs: 0 };
                       const resA = datosPeriodo.resumenes.find((r) => r.usuario === a.usuario);
-                      const callsHoyAnalista = llamadasHoy.filter((l: any) => normUser(l.creado_por || '') === normUser(a.usuario));
-                      const pctLlam = Math.min(100, Math.round((callsHoyAnalista.length / (metaObj.llamadasDiarias || 1)) * 100));
+                      const callsMesA = resA?.totalLlamadas || 0;
+                      const pctLlam = metaObj.llamadasDiarias > 0 ? Math.min(100, Math.round((callsMesA / metaObj.llamadasDiarias) * 100)) : 0;
                       const recaudado = resA?.recaudadoBs || 0;
                       const pctRec = metaObj.cobranzaBs > 0 ? Math.min(999, Math.round((recaudado / metaObj.cobranzaBs) * 100)) : 0;
 
@@ -965,7 +996,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                           </td>
                           <td className="py-3 px-3 min-w-[130px]">
                             <div className="flex items-center justify-between text-[11px] font-bold mb-1">
-                              <span className="text-slate-700">{resA?.totalLlamadas || 0} <span className="text-[10px] font-normal text-slate-400">(hoy: {callsHoyAnalista.length})</span></span>
+                              <span className="text-slate-700">{callsMesA} <span className="text-[10px] font-normal text-slate-400">/ {metaObj.llamadasDiarias} mes</span></span>
                               <span className={pctLlam >= 100 ? 'text-emerald-600' : 'text-purple-700'}>{pctLlam}%</span>
                             </div>
                             <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
@@ -1472,9 +1503,10 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
       {/* MODAL DEL SUPERVISOR: ASIGNAR METAS Y SELECCIONAR MOROSOS CON MONTO DE DEUDA */}
       {assignModalAnalista && (() => {
         const u = assignModalAnalista.usuario;
+        // Exclusividad estricta: nunca mostrar morosos que ya estén asignados a OTRO analista
         const listaModal = morosos.filter((m) => {
           const asigActual = ccConfig.asignaciones[m.identidad] || '';
-          if (modalFilter === 'disponibles' && asigActual && asigActual !== u) return false;
+          if (asigActual && asigActual !== u) return false;
           if (modalFilter === 'asignados' && !modalSelectedIds.has(m.identidad)) return false;
           if (modalSearch.trim()) {
             const q = modalSearch.trim().toLowerCase();
@@ -1491,24 +1523,34 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
           .filter((m) => modalSelectedIds.has(m.identidad))
           .reduce((s, m) => s + m.deudaTotal, 0);
 
+        const limiteMeta = modalMetaLlamadas > 0 ? modalMetaLlamadas : 0;
+        const faltanParaMeta = limiteMeta > 0 ? Math.max(0, limiteMeta - modalSelectedIds.size) : 0;
+        const cupoLleno = limiteMeta > 0 && modalSelectedIds.size >= limiteMeta;
+
         const toggleId = (id: string) => {
           setModalSelectedIds((prev) => {
             const next = new Set(prev);
-            if (next.has(id)) next.delete(id);
-            else next.add(id);
+            if (next.has(id)) {
+              next.delete(id);
+            } else {
+              if (limiteMeta > 0 && next.size >= limiteMeta) {
+                alert(`Ya alcanzaste el límite de la meta mensual (${limiteMeta} morosos). Si deseas asignar más, aumenta primero el número de la Meta al Mes.`);
+                return prev;
+              }
+              next.add(id);
+            }
             return next;
           });
         };
 
-        const seleccionarPrimerosN = (n: number) => {
+        const completarHastaMeta = () => {
+          if (limiteMeta <= 0) return alert('Coloca primero el número de Meta al Mes.');
           setModalSelectedIds((prev) => {
             const next = new Set(prev);
-            let added = 0;
             for (const m of listaModal) {
+              if (next.size >= limiteMeta) break;
               if (!next.has(m.identidad)) {
                 next.add(m.identidad);
-                added++;
-                if (added >= n) break;
               }
             }
             return next;
@@ -1523,10 +1565,10 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                 <div>
                   <h2 className="text-base font-black flex items-center gap-2">
                     <CheckSquare className="w-5 h-5 text-emerald-300" />
-                    Asignar Metas y Cartera de Morosos — {assignModalAnalista.nombre} (@{assignModalAnalista.usuario})
+                    Asignar Meta Mensual y Cartera — {assignModalAnalista.nombre} (@{assignModalAnalista.usuario})
                   </h2>
                   <p className="text-[11px] text-purple-200 mt-0.5">
-                    Define las metas del analista y selecciona los contribuyentes morosos que debe llamar viendo el monto exacto que debe cada uno.
+                    Coloca la meta del mes y selecciona exactamente hasta ese número de morosos. Los morosos asignados a otros analistas no aparecen aquí.
                   </p>
                 </div>
                 <button
@@ -1542,20 +1584,26 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
               <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 grid grid-cols-1 md:grid-cols-4 gap-3 shrink-0">
                 <div>
                   <label className="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">
-                    Meta Llamadas / Día
+                    Meta al Mes (Cant. Morosos)
                   </label>
                   <input
                     type="number"
                     min={0}
-                    max={500}
+                    max={1000}
                     value={modalMetaLlamadas}
-                    onChange={(e) => setModalMetaLlamadas(parseInt(e.target.value) || 0)}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value) || 0;
+                      setModalMetaLlamadas(val);
+                      if (val > 0 && modalSelectedIds.size > val) {
+                        setModalSelectedIds(new Set(Array.from(modalSelectedIds).slice(0, val)));
+                      }
+                    }}
                     className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono font-bold text-slate-800 outline-none focus:border-purple-500"
                   />
                 </div>
                 <div>
                   <label className="block text-[10px] font-extrabold uppercase text-slate-500 mb-1">
-                    Meta Cobranza (Bs.)
+                    Meta Cobranza Mes (Bs.)
                   </label>
                   <input
                     type="number"
@@ -1566,9 +1614,16 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                     className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono font-bold text-emerald-700 outline-none focus:border-emerald-500"
                   />
                 </div>
-                <div className="bg-purple-50 border border-purple-200 rounded-xl p-2.5 flex flex-col justify-center">
-                  <span className="text-[10px] font-bold uppercase text-purple-700">Morosos Seleccionados</span>
-                  <span className="text-xl font-black text-purple-900 font-mono">{modalSelectedIds.size}</span>
+                <div className={`border rounded-xl p-2.5 flex flex-col justify-center ${cupoLleno ? 'bg-emerald-50 border-emerald-300' : 'bg-purple-50 border-purple-200'}`}>
+                  <span className={`text-[10px] font-bold uppercase ${cupoLleno ? 'text-emerald-700' : 'text-purple-700'}`}>
+                    Morosos Seleccionados
+                  </span>
+                  <span className={`text-xl font-black font-mono ${cupoLleno ? 'text-emerald-800' : 'text-purple-900'}`}>
+                    {modalSelectedIds.size} {limiteMeta > 0 ? `/ ${limiteMeta}` : ''}
+                  </span>
+                  <span className="text-[10px] text-slate-500">
+                    {limiteMeta > 0 ? (cupoLleno ? 'Meta completa ✓' : `Faltan ${faltanParaMeta} por escoger`) : 'Sin límite fijado'}
+                  </span>
                 </div>
                 <div className="bg-rose-50 border border-rose-200 rounded-xl p-2.5 flex flex-col justify-center">
                   <span className="text-[10px] font-bold uppercase text-rose-700">Deuda Total Asignada</span>
@@ -1584,7 +1639,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                   <input
                     type="text"
-                    placeholder="Buscar moroso por nombre, RIF/Cédula o teléfono..."
+                    placeholder="Buscar moroso disponible por nombre, RIF/Cédula o teléfono..."
                     value={modalSearch}
                     onChange={(e) => setModalSearch(e.target.value)}
                     className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs outline-none focus:border-purple-500"
@@ -1592,9 +1647,8 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {([
-                    ['disponibles', 'Disponibles / Míos'],
+                    ['disponibles', `Disponibles (${listaModal.length})`],
                     ['asignados', `Seleccionados (${modalSelectedIds.size})`],
-                    ['todos', 'Todos'],
                   ] as const).map(([key, label]) => (
                     <button
                       key={key}
@@ -1609,13 +1663,15 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                       {label}
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    onClick={() => seleccionarPrimerosN(10)}
-                    className="px-2.5 py-1.5 rounded-lg font-bold text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
-                  >
-                    +10 Mayores
-                  </button>
+                  {limiteMeta > 0 && faltanParaMeta > 0 && (
+                    <button
+                      type="button"
+                      onClick={completarHastaMeta}
+                      className="px-2.5 py-1.5 rounded-lg font-bold text-[11px] bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
+                    >
+                      Completar Meta (+{faltanParaMeta})
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setModalSelectedIds(new Set())}
@@ -1640,19 +1696,26 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {listaModal.slice(0, 200).map((m) => {
+                    {listaModal.slice(0, 250).map((m) => {
                       const checked = modalSelectedIds.has(m.identidad);
-                      const otroAnalista = ccConfig.asignaciones[m.identidad];
+                      const disabledRow = !checked && cupoLleno;
                       return (
                         <tr
                           key={m.identidad}
-                          onClick={() => toggleId(m.identidad)}
-                          className={`cursor-pointer transition-colors ${checked ? 'bg-purple-50/80' : 'hover:bg-slate-50'}`}
+                          onClick={() => !disabledRow && toggleId(m.identidad)}
+                          className={`transition-colors ${
+                            checked
+                              ? 'bg-purple-50/80 cursor-pointer'
+                              : disabledRow
+                              ? 'opacity-40 cursor-not-allowed bg-slate-50/50'
+                              : 'hover:bg-slate-50 cursor-pointer'
+                          }`}
                         >
                           <td className="py-2.5 px-4 text-center">
                             <input
                               type="checkbox"
                               checked={checked}
+                              disabled={disabledRow}
                               onChange={() => {}}
                               className="w-4 h-4 rounded border-slate-300 text-purple-600 focus:ring-purple-500"
                             />
@@ -1660,11 +1723,6 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                           <td className="py-2.5 px-3 font-mono font-bold text-slate-800 whitespace-nowrap">{m.identidad}</td>
                           <td className="py-2.5 px-3 font-semibold text-slate-800 max-w-[260px] truncate">
                             {m.contribuyente}
-                            {otroAnalista && otroAnalista !== u && (
-                              <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">
-                                Asignado a @{otroAnalista}
-                              </span>
-                            )}
                           </td>
                           <td className="py-2.5 px-3 font-mono text-slate-600 whitespace-nowrap">{m.telefono}</td>
                           <td className="py-2.5 px-3 text-center">
@@ -1679,7 +1737,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                       );
                     })}
                     {listaModal.length === 0 && (
-                      <tr><td colSpan={6} className="py-8 text-center text-slate-400">No se encontraron morosos con ese filtro.</td></tr>
+                      <tr><td colSpan={6} className="py-8 text-center text-slate-400">No hay morosos disponibles con ese filtro (los asignados a otros analistas están ocultos).</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -1688,7 +1746,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
               {/* Footer con botón guardar */}
               <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
                 <span className="text-xs text-slate-600">
-                  Mostrando hasta 200 de <strong>{listaModal.length}</strong> morosos (ordenados de mayor a menor deuda).
+                  Mostrando morosos disponibles exclusivos ({listaModal.length} libres).
                 </span>
                 <div className="flex items-center gap-2">
                   <button
@@ -1705,7 +1763,9 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                     className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-sm"
                   >
                     <Save className="w-4 h-4" />
-                    {savingConfig ? 'Guardando...' : `Guardar Meta y ${modalSelectedIds.size} Moroso(s)`}
+                    {savingConfig
+                      ? 'Guardando...'
+                      : `Guardar Meta (${modalSelectedIds.size}${limiteMeta > 0 ? `/${limiteMeta}` : ''} Morosos)`}
                   </button>
                 </div>
               </div>

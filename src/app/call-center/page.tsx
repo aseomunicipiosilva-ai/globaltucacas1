@@ -399,13 +399,13 @@ export default function CallCenterOperadorPage() {
   const llamadasMes = misLlamadas.filter((l) => (l.fecha || l.created_at || '').startsWith(monthPrefix));
   const cobrosLogradosMes = llamadasMes.filter((l) => l.notasParsed.logro_pago === true).length;
 
-  const pctLlamadasHoy = Math.min(100, Math.round((llamadasHoy.length / (metaLlamadasDiarias || 1)) * 100));
+  const pctLlamadasHoy = Math.min(100, Math.round((llamadasMes.length / (metaLlamadasDiarias || 1)) * 100));
   const pctMetaMes = metaCobranzaMensual > 0 ? Math.min(100, Math.round((recaudadoMesBs / metaCobranzaMensual) * 100)) : 0;
 
   // Mensaje de apoyo dinámico
   const mensajeMotivacional = useMemo(() => {
     if (pctMetaMes >= 100) return '🏆 ¡META MENSUAL CUMPLIDA AL 100%! Eres un ejemplo de compromiso y excelencia. ¡Felicitaciones!';
-    if (pctLlamadasHoy >= 100) return '🔥 ¡META DIARIA DE LLAMADAS COMPLETADA! Increíble disciplina hoy, sigue sumando cobros.';
+    if (pctLlamadasHoy >= 100) return '🔥 ¡META MENSUAL DE LLAMADAS COMPLETADA! Increíble disciplina este mes, sigue sumando cobros.';
     if (pctMetaMes >= 75 || pctLlamadasHoy >= 75) return '🚀 ¡Estás muy cerca de tu meta! Un último impulso y la superas hoy mismo.';
     return MENSAJES_APOYO[new Date().getDate() % MENSAJES_APOYO.length];
   }, [pctMetaMes, pctLlamadasHoy]);
@@ -720,17 +720,17 @@ export default function CallCenterOperadorPage() {
             </div>
           </div>
 
-          {/* Meta Diaria de Llamadas */}
+          {/* Meta Mensual de Llamadas */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-2">
             <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
-              <span className="flex items-center gap-1.5"><Flame className="w-4 h-4 text-purple-600" /> Llamadas de Hoy</span>
+              <span className="flex items-center gap-1.5"><Flame className="w-4 h-4 text-purple-600" /> Llamadas del Mes</span>
               <span className="text-purple-700 font-black">{pctLlamadasHoy}%</span>
             </div>
             <div className="text-2xl font-black text-slate-800 font-mono">
-              {llamadasHoy.length} <span className="text-sm font-semibold text-slate-400">/ {metaLlamadasDiarias}</span>
+              {llamadasMes.length} <span className="text-sm font-semibold text-slate-400">/ {metaLlamadasDiarias}</span>
             </div>
             <div className="text-[11px] text-slate-500">
-              Total del mes: <strong className="text-slate-800">{llamadasMes.length} llamadas</strong> • <strong className="text-emerald-700">{cobrosLogradosMes} pagos logrados</strong>
+              Hoy: <strong className="text-slate-800">{llamadasHoy.length} llamadas</strong> • <strong className="text-emerald-700">{cobrosLogradosMes} pagos logrados</strong>
             </div>
             <div className="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
               <div className="h-full bg-gradient-to-r from-purple-600 to-indigo-500 rounded-full transition-all" style={{ width: `${pctLlamadasHoy}%` }} />
@@ -1043,7 +1043,7 @@ export default function CallCenterOperadorPage() {
               </div>
               <div>
                 <div className="flex items-center justify-between font-bold text-purple-800 mb-1">
-                  <span>Meta de Hoy ({llamadasHoy.length}/{metaLlamadasDiarias})</span>
+                  <span>Llamadas del Mes ({llamadasMes.length}/{metaLlamadasDiarias})</span>
                   <span className="font-mono font-black">{pctLlamadasHoy}%</span>
                 </div>
                 <div className="w-full bg-purple-200/70 rounded-full h-1.5 overflow-hidden">
@@ -1342,7 +1342,7 @@ export default function CallCenterOperadorPage() {
               </div>
               <div>
                 <div className="flex items-center justify-between font-bold text-purple-900 mb-1">
-                  <span>Progreso Llamadas Hoy ({llamadasHoy.length}/{metaLlamadasDiarias})</span>
+                  <span>Progreso Llamadas Mes ({llamadasMes.length}/{metaLlamadasDiarias})</span>
                   <span className="font-mono font-black text-sm">{pctLlamadasHoy}%</span>
                 </div>
                 <div className="w-full bg-purple-200 rounded-full h-2 overflow-hidden">
