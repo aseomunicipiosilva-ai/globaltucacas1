@@ -93,6 +93,16 @@ const MOTIVOS_RAPIDOS = [
 const fmtBs = (n: number) =>
   'Bs. ' + (Number(n) || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+const getWhatsAppUrl = (telefono?: string, contribuyente?: string, deudaTotal?: number) => {
+  if (!telefono || telefono === '—') return '';
+  let digits = telefono.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0')) digits = '58' + digits.slice(1);
+  else if (!digits.startsWith('58')) digits = '58' + digits;
+  const texto = `Buen día ${contribuyente || ''}, le saludamos de la Alcaldía del Municipio Silva (ISMA - Aseo Urbano). Le contactamos para informarle sobre su estado de cuenta pendiente (${fmtBs(deudaTotal || 0)}) y brindarle apoyo para ponerse al día.`;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(texto)}`;
+};
+
 const normUser = (s: string) => (s || '').replace(/^[A-Z]-/, '').trim().toLowerCase();
 
 export default function CallCenterOperadorPage() {
@@ -882,12 +892,23 @@ export default function CallCenterOperadorPage() {
                               >
                                 <Eye className="w-4 h-4" />
                               </button>
+                              {getWhatsAppUrl(m.telefono, m.contribuyente, m.deudaTotal) && (
+                                <a
+                                  href={getWhatsAppUrl(m.telefono, m.contribuyente, m.deudaTotal)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1 shadow-xs"
+                                  title="Llamar o escribir por WhatsApp"
+                                >
+                                  <MessageSquare className="w-3.5 h-3.5" /> WhatsApp
+                                </a>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => abrirModalLlamada(m)}
                                 className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs"
                               >
-                                <Phone className="w-3.5 h-3.5" /> Registrar Llamada
+                                <Phone className="w-3.5 h-3.5" /> Llamar / Registrar
                               </button>
                             </div>
                           </td>
@@ -1051,6 +1072,31 @@ export default function CallCenterOperadorPage() {
                 </div>
               </div>
             </div>
+
+            {/* Botones rápidos de contacto directo: WhatsApp o Teléfono */}
+            {callTarget.telefono && callTarget.telefono !== '—' && (
+              <div className="px-6 py-2.5 bg-emerald-50/80 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-emerald-900 font-mono">
+                  Tel: {callTarget.telefono}
+                </span>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={getWhatsAppUrl(callTarget.telefono, callTarget.contribuyente, callTarget.deudaTotal)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs"
+                  >
+                    <MessageSquare className="w-3.5 h-3.5" /> Llamar / Escribir por WhatsApp
+                  </a>
+                  <a
+                    href={`tel:${callTarget.telefono}`}
+                    className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs"
+                  >
+                    <Phone className="w-3.5 h-3.5" /> Llamada Telefónica
+                  </a>
+                </div>
+              </div>
+            )}
 
             <form onSubmit={handleRegistrarGestion} className="p-6 space-y-4">
               {/* Pregunta principal: ¿Pagó o No pagó? */}
@@ -1221,12 +1267,12 @@ export default function CallCenterOperadorPage() {
                           Llamar
                         </a>
                         <a
-                          href={`https://wa.me/58${detailTarget.telefono.replace(/\D/g, '').replace(/^0/, '')}`}
+                          href={getWhatsAppUrl(detailTarget.telefono, detailTarget.contribuyente, detailTarget.deudaTotal)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px] hover:bg-emerald-200"
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold text-[10px] hover:bg-emerald-700 inline-flex items-center gap-1"
                         >
-                          WhatsApp
+                          <MessageSquare className="w-3 h-3" /> WhatsApp
                         </a>
                       </div>
                     )}
