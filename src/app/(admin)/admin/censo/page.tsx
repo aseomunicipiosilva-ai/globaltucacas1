@@ -1,12 +1,13 @@
 'use client';
 import React, { useState } from 'react';
 import { useAppContext } from '@/store/AppContext';
-import { Save, AlertCircle, FileText, Download, Eye, CheckCircle, Calendar, MapPin, Calculator, BarChart3, Users, Building2, Landmark, Shield, RefreshCw, Search, Filter } from 'lucide-react';
+import { Save, AlertCircle, FileText, Download, Eye, CheckCircle, Calendar, MapPin, Calculator, BarChart3, Users, Building2, Landmark, Shield, RefreshCw, Search, Filter, FileSpreadsheet, UserX, ChevronLeft, ChevronRight } from 'lucide-react';
 import Select from 'react-select';
 import { createClient } from '@supabase/supabase-js';
 import dynamic from 'next/dynamic';
 
 import { procesarEstadisticasCenso, generarReporteCensoEstadisticoPDF } from '@/lib/pdfCensoReport';
+import { generarExcelCensoComparativo, NoRegistradoRow, ComparativoResumen } from '@/lib/excelCensoComparativo';
 import { formatDireccionPrecisa } from '@/lib/geoUtils';
 const MapPicker = dynamic(() => import('@/components/MapPicker'), { ssr: false });
 
@@ -50,6 +51,175 @@ export default function CensoPage() {
     CATASTRO: { total: 0, usuarios: {} },
     HACIENDA: { total: 0, usuarios: {} }
   });
+
+  // Estados para Tabla Comparativa de No Registrados (Catastro vs Hacienda)
+  const [noRegRows, setNoRegRows] = useState<NoRegistradoRow[]>([]);
+  const [compResumen, setCompResumen] = useState<ComparativoResumen>({
+    catastro: { total: 0, registrados: 0, noRegistrados: 0, noRegistradosUnicos: 0 },
+    hacienda: { total: 0, registrados: 0, noRegistrados: 0, noRegistradosUnicos: 0 },
+    coincidentesEnAmbos: 0,
+    totalUnicosNoRegistrados: 0,
+  });
+  const [compLoading, setCompLoading] = useState(false);
+  const [compDeptFilter, setCompDeptFilter] = useState<'TODOS' | 'CATASTRO' | 'HACIENDA'>('TODOS');
+  const [compSearch, setCompSearch] = useState('');
+  const [compSoloUnicos, setCompSoloUnicos] = useState(false);
+  const [compPage, setCompPage] = useState(1);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+
+  const loadComparativoNoRegistrados = async () => {
+    setCompLoading(true);
+    try {
+      const fetchAll = async (table: string, cols: string) => {
+        let all: any[] = [];
+        let from = 0;
+        while (true) {
+          const { data, error } = await supabase.from(table).select(cols).range(from, from + 999);
+          if (error || !data || data.length === 0) break;
+          all = all.concat(data);
+          if (data.length < 1000) break;
+          from += 1000;
+        }
+        return all;
+      };
+
+      const [preAll, inmsAll] = await Promise.all([
+        fetchAll('pre_registros', 'id, identidad, contribuyente, origen, tipo, actividad, registro, domicilio_fiscal, direccion_exacta, is_condominio, cantidad_inmuebles, created_at'),
+        fetchAll('inmuebles', 'id, identidad'),
+      ]);
+
+      const normId = (s: string) => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const normNum = (s: string) => (s || '').replace(/\D/g, '');
+
+      const inmIdSet = new Set(inmsAll.map((i: any) => normId(i.identidad)).filter(Boolean));
+      const inmNumSet = new Set(inmsAll.map((i: any) => normNum(i.identidad)).filter((n: string) => n.length >= 6));
+
+      const esRegistrado = (id: string) => {
+        const n = normId(id);
+        const num = normNum(id);
+        return (!!n && inmIdSet.has(n)) || (num.length >= 6 && inmNumSet.has(num));
+      };
+
+      const catAll: any[] = [];
+      const hacAll: any[] = [];
+
+      preAll.forEach((p: any) => {
+        const orig = (p.origen || '').toUpperCase();
+        if (orig.includes('CATASTRO') || orig.includes('EMDRONADOR') || orig.includes('EMPADRONADOR')) {
+          catAll.push(p);
+        } else if (orig.includes('HACIENDA')) {
+          hacAll.push(p);
+        }
+      });
+
+      const catNoReg = catAll.filter((p) => !esRegistrado(p.identidad));
+      const hacNoReg = hacAll.filter((p) => !esRegistrado(p.identidad));
+
+      const catIdSet = new Set(catNoReg.map((p) => normId(p.identidad)).filter(Boolean));
+      const hacIdSet = new Set(hacNoReg.map((p) => normId(p.identidad)).filter(Boolean));
+
+      let coincidentes = 0;
+      catIdSet.forEach((id) => { if (hacIdSet.has(id)) coincidentes++; });
+
+      const unionIds = new Set([...Array.from(catIdSet), ...Array.from(hacIdSet)]);
+
+      const toRow = (p: any, dep: 'CATASTRO' | 'HACIENDA'): NoRegistradoRow => {
+        const nid = normId(p.identidad);
+        return {
+          id: p.id,
+          departamento: dep,
+          origen: p.origen || `Censo - ${dep}`,
+          identidad: (p.identidad || '').trim() || 'SIN ID',
+          contribuyente: (p.contribuyente || '').trim() || '—',
+          tipo: p.tipo || '—',
+          actividad: p.actividad || '—',
+          telefono: p.registro || '—',
+          direccion: p.direccion_exacta || p.domicilio_fiscal || '—',
+          is_condominio: Boolean(p.is_condominio),
+          cantidad_inmuebles: Number(p.cantidad_inmuebles) || 1,
+          created_at: p.created_at || '',
+          enAmbos: !!nid && catIdSet.has(nid) && hacIdSet.has(nid),
+        };
+      };
+
+      const combined: NoRegistradoRow[] = [
+        ...catNoReg.map((p) => toRow(p, 'CATASTRO')),
+        ...hacNoReg.map((p) => toRow(p, 'HACIENDA')),
+      ].sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+
+      setNoRegRows(combined);
+      setCompResumen({
+        catastro: {
+          total: catAll.length,
+          registrados: catAll.length - catNoReg.length,
+          noRegistrados: catNoReg.length,
+          noRegistradosUnicos: catIdSet.size,
+        },
+        hacienda: {
+          total: hacAll.length,
+          registrados: hacAll.length - hacNoReg.length,
+          noRegistrados: hacNoReg.length,
+          noRegistradosUnicos: hacIdSet.size,
+        },
+        coincidentesEnAmbos: coincidentes,
+        totalUnicosNoRegistrados: unionIds.size,
+      });
+    } catch (err) {
+      console.error('Error cargando comparativo de no registrados:', err);
+    } finally {
+      setCompLoading(false);
+    }
+  };
+
+  const filteredNoRegRows = React.useMemo(() => {
+    let list = noRegRows;
+    if (compDeptFilter !== 'TODOS') {
+      list = list.filter((r) => r.departamento === compDeptFilter);
+    }
+    if (compSoloUnicos) {
+      const seen = new Set<string>();
+      list = list.filter((r) => {
+        const key = `${r.departamento}-${(r.identidad || '').toUpperCase().replace(/[^A-Z0-9]/g, '') || r.id}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
+    if (compSearch.trim()) {
+      const q = compSearch.trim().toLowerCase();
+      list = list.filter(
+        (r) =>
+          r.identidad.toLowerCase().includes(q) ||
+          r.contribuyente.toLowerCase().includes(q) ||
+          r.actividad.toLowerCase().includes(q) ||
+          r.direccion.toLowerCase().includes(q) ||
+          r.telefono.toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [noRegRows, compDeptFilter, compSoloUnicos, compSearch]);
+
+  const handleDescargarExcelComparativo = async () => {
+    setIsExportingExcel(true);
+    try {
+      let rowsToExport = noRegRows;
+      if (compSoloUnicos) {
+        const seen = new Set<string>();
+        rowsToExport = noRegRows.filter((r) => {
+          const key = `${r.departamento}-${(r.identidad || '').toUpperCase().replace(/[^A-Z0-9]/g, '') || r.id}`;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+      }
+      await generarExcelCensoComparativo(compResumen, rowsToExport, compSoloUnicos);
+    } catch (e) {
+      console.error('Error exportando Excel comparativo:', e);
+      alert('Error al generar el archivo Excel.');
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
 
   const loadCensoControl = async () => {
     setCensoLogsLoading(true);
@@ -123,6 +293,7 @@ export default function CensoPage() {
   React.useEffect(() => {
     if (activeTab === 'control') {
       loadCensoControl();
+      loadComparativoNoRegistrados();
     }
   }, [activeTab]);
 
@@ -1129,6 +1300,252 @@ export default function CensoPage() {
                 </div>
               );
             })}
+          </div>
+
+          {/* TABLA COMPARATIVA: CENSADOS POR HACIENDA Y CATASTRO NO REGISTRADOS EN EL SISTEMA */}
+          <div className="bg-white border-2 border-emerald-200/80 rounded-xl shadow-sm overflow-hidden">
+            {/* Header + Botón Excel Profesional */}
+            <div className="p-4 border-b border-emerald-200/70 bg-gradient-to-r from-emerald-50 via-white to-slate-50 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <div className="p-2 rounded-lg bg-red-100 text-red-700 shrink-0 mt-0.5">
+                  <UserX className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-black text-slate-800 text-sm sm:text-base">
+                    Comparativa de Usuarios NO Registrados en el Sistema (Catastro vs Hacienda)
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Cruce automático entre los censos levantados por Catastro y Hacienda contra el padrón oficial de contribuyentes registrados.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={loadComparativoNoRegistrados}
+                  disabled={compLoading}
+                  className="p-2 text-slate-600 hover:text-slate-900 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 transition-colors"
+                  title="Actualizar cruce comparativo"
+                >
+                  <RefreshCw className={`w-4 h-4 ${compLoading ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDescargarExcelComparativo}
+                  disabled={isExportingExcel || compLoading || noRegRows.length === 0}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-bold text-xs shadow-sm transition-all cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  {isExportingExcel ? 'Generando Excel...' : 'Descargar Excel Profesional (.xlsx)'}
+                </button>
+              </div>
+            </div>
+
+            {/* Mini Tabla Comparativa Resumen (Catastro vs Hacienda vs Total) */}
+            <div className="p-4 bg-slate-50/70 border-b border-slate-200">
+              <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-800 text-white uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th className="px-4 py-2.5">Departamento</th>
+                      <th className="px-4 py-2.5 text-center">Total Censados</th>
+                      <th className="px-4 py-2.5 text-center">Ya Registrados en Sistema</th>
+                      <th className="px-4 py-2.5 text-center bg-red-900/40">NO Registrados (Total)</th>
+                      <th className="px-4 py-2.5 text-center">NO Registrados (Únicos)</th>
+                      <th className="px-4 py-2.5 text-center">% Sin Registro</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {(() => {
+                      const totC = compResumen.catastro.total + compResumen.hacienda.total;
+                      const totR = compResumen.catastro.registrados + compResumen.hacienda.registrados;
+                      const totNR = compResumen.catastro.noRegistrados + compResumen.hacienda.noRegistrados;
+                      const pct = (a: number, b: number) => (b > 0 ? ((a / b) * 100).toFixed(1) + '%' : '0.0%');
+                      return (
+                        <>
+                          <tr className="bg-blue-50/40 hover:bg-blue-50/80">
+                            <td className="px-4 py-2.5 font-black text-blue-800">
+                              <span className="inline-flex items-center gap-1.5">
+                                <Landmark className="w-3.5 h-3.5" /> CATASTRO
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-center font-mono font-bold text-slate-700">{compResumen.catastro.total.toLocaleString('es-VE')}</td>
+                            <td className="px-4 py-2.5 text-center font-mono font-bold text-emerald-700">{compResumen.catastro.registrados.toLocaleString('es-VE')}</td>
+                            <td className="px-4 py-2.5 text-center font-mono font-black text-red-700 bg-red-50/60">{compResumen.catastro.noRegistrados.toLocaleString('es-VE')}</td>
+                            <td className="px-4 py-2.5 text-center font-mono font-bold text-slate-800">{compResumen.catastro.noRegistradosUnicos.toLocaleString('es-VE')}</td>
+                            <td className="px-4 py-2.5 text-center font-mono font-bold text-red-600">{pct(compResumen.catastro.noRegistrados, compResumen.catastro.total)}</td>
+                          </tr>
+                          <tr className="bg-amber-50/40 hover:bg-amber-50/80">
+                            <td className="px-4 py-2.5 font-black text-amber-800">
+                              <span className="inline-flex items-center gap-1.5">
+                                <Building2 className="w-3.5 h-3.5" /> HACIENDA
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-center font-mono font-bold text-slate-700">{compResumen.hacienda.total.toLocaleString('es-VE')}</td>
+                            <td className="px-4 py-2.5 text-center font-mono font-bold text-emerald-700">{compResumen.hacienda.registrados.toLocaleString('es-VE')}</td>
+                            <td className="px-4 py-2.5 text-center font-mono font-black text-red-700 bg-red-50/60">{compResumen.hacienda.noRegistrados.toLocaleString('es-VE')}</td>
+                            <td className="px-4 py-2.5 text-center font-mono font-bold text-slate-800">{compResumen.hacienda.noRegistradosUnicos.toLocaleString('es-VE')}</td>
+                            <td className="px-4 py-2.5 text-center font-mono font-bold text-red-600">{pct(compResumen.hacienda.noRegistrados, compResumen.hacienda.total)}</td>
+                          </tr>
+                          <tr className="bg-slate-100 font-black">
+                            <td className="px-4 py-2.5 text-slate-900">TOTAL CONSOLIDADO</td>
+                            <td className="px-4 py-2.5 text-center font-mono text-slate-900">{totC.toLocaleString('es-VE')}</td>
+                            <td className="px-4 py-2.5 text-center font-mono text-emerald-800">{totR.toLocaleString('es-VE')}</td>
+                            <td className="px-4 py-2.5 text-center font-mono text-red-800 bg-red-100/70">{totNR.toLocaleString('es-VE')}</td>
+                            <td className="px-4 py-2.5 text-center font-mono text-slate-900">{compResumen.totalUnicosNoRegistrados.toLocaleString('es-VE')}</td>
+                            <td className="px-4 py-2.5 text-center font-mono text-red-700">{pct(totNR, totC)}</td>
+                          </tr>
+                        </>
+                      );
+                    })()}
+                  </tbody>
+                </table>
+              </div>
+              {compResumen.coincidentesEnAmbos > 0 && (
+                <p className="text-[11px] text-slate-500 mt-2">
+                  Nota: Se detectaron <strong className="text-slate-700">{compResumen.coincidentesEnAmbos}</strong> contribuyente(s) no registrado(s) que fueron censados tanto por Catastro como por Hacienda.
+                </p>
+              )}
+            </div>
+
+            {/* Barra de Filtros de la Tabla Detallada de No Registrados */}
+            <div className="p-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-white">
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="relative min-w-[260px]">
+                  <Search className="w-4 h-4 absolute left-3 top-2 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Buscar por RIF, nombre, actividad o dirección..."
+                    value={compSearch}
+                    onChange={(e) => { setCompSearch(e.target.value); setCompPage(1); }}
+                    className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div className="flex items-center gap-1">
+                  {(['TODOS', 'CATASTRO', 'HACIENDA'] as const).map((dep) => (
+                    <button
+                      key={dep}
+                      type="button"
+                      onClick={() => { setCompDeptFilter(dep); setCompPage(1); }}
+                      className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all ${
+                        compDeptFilter === dep
+                          ? dep === 'CATASTRO'
+                            ? 'bg-blue-700 text-white border-blue-700'
+                            : dep === 'HACIENDA'
+                            ? 'bg-amber-600 text-white border-amber-600'
+                            : 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {dep}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={compSoloUnicos}
+                  onChange={(e) => { setCompSoloUnicos(e.target.checked); setCompPage(1); }}
+                  className="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                Solo únicos por RIF/Cédula ({filteredNoRegRows.length.toLocaleString('es-VE')} mostrados)
+              </label>
+            </div>
+
+            {/* Tabla Detallada de No Registrados */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-100/80 text-slate-600 uppercase font-bold border-b border-slate-200 text-[11px]">
+                  <tr>
+                    <th className="px-3 py-2.5">#</th>
+                    <th className="px-3 py-2.5">Departamento</th>
+                    <th className="px-3 py-2.5">RIF / Cédula</th>
+                    <th className="px-3 py-2.5">Contribuyente / Razón Social</th>
+                    <th className="px-3 py-2.5">Tipo / Actividad</th>
+                    <th className="px-3 py-2.5">Teléfono</th>
+                    <th className="px-3 py-2.5">Dirección</th>
+                    <th className="px-3 py-2.5">Fecha Censo</th>
+                    <th className="px-3 py-2.5 text-center">Estado</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {compLoading ? (
+                    <tr><td colSpan={9} className="py-12 text-center text-slate-400">Cruzando censos de Catastro y Hacienda con el padrón del sistema...</td></tr>
+                  ) : filteredNoRegRows.length === 0 ? (
+                    <tr><td colSpan={9} className="py-10 text-center text-slate-400">No se encontraron contribuyentes sin registrar con los filtros actuales.</td></tr>
+                  ) : (
+                    (() => {
+                      const pageSize = 50;
+                      const startIdx = (compPage - 1) * pageSize;
+                      return filteredNoRegRows.slice(startIdx, startIdx + pageSize).map((r, i) => (
+                        <tr key={`${r.departamento}-${r.id}-${i}`} className="hover:bg-slate-50/80">
+                          <td className="px-3 py-2 font-mono text-slate-400">{startIdx + i + 1}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            <span className={`px-2 py-0.5 rounded-full font-black text-[10px] border ${
+                              r.departamento === 'CATASTRO'
+                                ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                : 'bg-amber-50 text-amber-800 border-amber-200'
+                            }`}>
+                              {r.departamento}
+                            </span>
+                            {r.enAmbos && (
+                              <span className="ml-1 px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[9px] font-bold">AMBOS</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 font-mono font-bold text-slate-800 whitespace-nowrap">{r.identidad}</td>
+                          <td className="px-3 py-2 font-semibold text-slate-800 max-w-[220px] truncate" title={r.contribuyente}>{r.contribuyente}</td>
+                          <td className="px-3 py-2 text-slate-600 max-w-[200px] truncate" title={`${r.tipo} — ${r.actividad}`}>
+                            <span className="font-semibold text-slate-700">{r.tipo}</span>
+                            {r.actividad && r.actividad !== '—' && <span className="block text-[10px] text-slate-500 truncate">{r.actividad}</span>}
+                          </td>
+                          <td className="px-3 py-2 font-mono text-slate-600 whitespace-nowrap">{r.telefono}</td>
+                          <td className="px-3 py-2 text-slate-600 max-w-[220px] truncate" title={r.direccion}>{r.direccion}</td>
+                          <td className="px-3 py-2 font-mono text-slate-500 whitespace-nowrap">
+                            {r.created_at ? new Date(r.created_at).toLocaleDateString('es-VE') : '—'}
+                          </td>
+                          <td className="px-3 py-2 text-center whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 font-bold text-[10px]">
+                              No Registrado
+                            </span>
+                          </td>
+                        </tr>
+                      ));
+                    })()
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Paginación */}
+            {filteredNoRegRows.length > 50 && (
+              <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between text-xs text-slate-600">
+                <span>
+                  Mostrando <strong>{((compPage - 1) * 50) + 1}</strong> – <strong>{Math.min(compPage * 50, filteredNoRegRows.length)}</strong> de <strong>{filteredNoRegRows.length.toLocaleString('es-VE')}</strong> registros
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={compPage <= 1}
+                    onClick={() => setCompPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" /> Anterior
+                  </button>
+                  <span className="px-2 font-mono font-bold">
+                    Pág. {compPage} / {Math.ceil(filteredNoRegRows.length / 50)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={compPage >= Math.ceil(filteredNoRegRows.length / 50)}
+                    onClick={() => setCompPage((p) => p + 1)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold"
+                  >
+                    Siguiente <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Tabla Detallada con Filtros */}
