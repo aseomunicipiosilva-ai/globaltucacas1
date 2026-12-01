@@ -99,12 +99,35 @@ export async function GET(request: Request) {
     // Contar inmuebles activos por identidad (para saber si es multi-local)
     const inmueblesXidentidad: Record<string, number> = {};
     inmuebles.forEach((inm: any) => {
-      if (inm.inmueble && parseFloat(inm.mmv_mes) > 0) {
+      if ((inm.inmueble || inm.cod_cont) && parseFloat(inm.mmv_mes) > 0) {
         inmueblesXidentidad[inm.identidad] = (inmueblesXidentidad[inm.identidad] || 0) + 1;
       }
     });
 
+    // Detectar contribuyentes multi-inmueble que facturan CONSOLIDADO en 1 solo recibo (según el mes anterior)
+    const prevDate = new Date(mesFacturacionDate.getFullYear(), mesFacturacionDate.getMonth() - 1, 1);
+    const prevPeriodoKey = `${String(prevDate.getMonth() + 1).padStart(2, '0')}-${prevDate.getFullYear()}`;
+    const { data: prevFacturas } = await supabase
+      .from('facturas')
+      .select('identidad, referencia')
+      .like('referencia', `%-${prevPeriodoKey}`);
+
+    const prevRefsById: Record<string, string[]> = {};
+    (prevFacturas || []).forEach((pf: any) => {
+      if (!pf.identidad || !pf.referencia) return;
+      prevRefsById[pf.identidad] = prevRefsById[pf.identidad] || [];
+      prevRefsById[pf.identidad].push(pf.referencia);
+    });
+
+    const consolidadosRefMap: Record<string, string> = {};
+    Object.entries(inmueblesXidentidad).forEach(([id, count]) => {
+      if (count > 1 && prevRefsById[id] && prevRefsById[id].length === 1) {
+        consolidadosRefMap[id] = prevRefsById[id][0].replace(`-${prevPeriodoKey}`, `-${periodoKey}`);
+      }
+    });
+
     const refsExistentes = new Set((existentesNuevo || []).map((e: any) => e.referencia));
+    const consolidadosAcum: Record<string, { referencia: string; identidad: string; contribuyente: string; monto: number }> = {};
 
     // ── PASO 3: Construir batch de recibos nuevas ──
     const facturasNuevas: any[] = [];
@@ -115,6 +138,26 @@ export async function GET(request: Request) {
       const cant = parseFloat(inm.cant_inmuebles) || 1;
       const mmv  = parseFloat(inm.mmv_mes) || 0;
       if (mmv <= 0) continue;
+
+      const deudaAgregadaBs = parseFloat((cant * mmv * tcmmv).toFixed(2));
+      const nuevaDeudaMmv   = (parseFloat(inm.deuda_mmv) || 0) + (cant * mmv);
+
+      // Si el contribuyente factura consolidado en 1 solo recibo (ej. condominio/centro comercial con hijos), acumular en una sola factura
+      if (consolidadosRefMap[inm.identidad]) {
+        const refCons = consolidadosRefMap[inm.identidad];
+        if (refsExistentes.has(refCons)) continue;
+        if (!consolidadosAcum[inm.identidad]) {
+          consolidadosAcum[inm.identidad] = {
+            referencia: refCons,
+            identidad: inm.identidad,
+            contribuyente: inm.contribuyente,
+            monto: 0
+          };
+        }
+        consolidadosAcum[inm.identidad].monto = parseFloat((consolidadosAcum[inm.identidad].monto + deudaAgregadaBs).toFixed(2));
+        inmueblesAActualizar.push({ id: inm.id, nuevaDeudaMmv });
+        continue;
+      }
 
       const inmLabel = (inm.inmueble || '').trim();
       const esGenerico = !inmLabel || /^(principal|inmueble\s*\d*|local\s*\d*)$/i.test(inmLabel);
@@ -135,9 +178,6 @@ export async function GET(request: Request) {
       const esUnicoLocal = (inmueblesXidentidad[inm.identidad] || 0) === 1;
       if (esUnicoLocal && identidadesConFacturaVieja.has(inm.identidad)) continue;
 
-      const deudaAgregadaBs = parseFloat((cant * mmv * tcmmv).toFixed(2));
-      const nuevaDeudaMmv   = (parseFloat(inm.deuda_mmv) || 0) + (cant * mmv);
-
       facturasNuevas.push({
         referencia:    refFactura,
         identidad:     inm.identidad,
@@ -152,6 +192,22 @@ export async function GET(request: Request) {
       refsExistentes.add(refFactura);
       inmueblesAActualizar.push({ id: inm.id, nuevaDeudaMmv });
     }
+
+    // Agregar las facturas consolidadas acumuladas
+    Object.values(consolidadosAcum).forEach((c) => {
+      if (c.monto > 0 && !refsExistentes.has(c.referencia)) {
+        facturasNuevas.push({
+          referencia:    c.referencia,
+          identidad:     c.identidad,
+          contribuyente: c.contribuyente,
+          monto:         c.monto,
+          estado:        'Pendiente',
+          emision:       emisionDate,
+          vencimiento:   vencimientoDate
+        });
+        refsExistentes.add(c.referencia);
+      }
+    });
 
     const omitidos = todasLasRefs.length - facturasNuevas.length;
 
