@@ -2869,13 +2869,91 @@ function ContribuyentesPageContent() {
                           <Eye className="w-3.5 h-3.5 text-blue-600" /> Probar Escaneo / Abrir Página
                         </a>
                         {viewQrDataUrl && (
-                          <a
-                            href={viewQrDataUrl}
-                            download={`QR_${(viewData.Identidad || 'contribuyente').replace(/[^a-zA-Z0-9]/g, '_')}.png`}
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 px-3 py-1 rounded-lg transition-colors shadow-xs"
+                          <button
+                            type="button"
+                            onClick={() => {
+                              try {
+                                const canvas = document.createElement('canvas');
+                                const W = 560;
+                                const H = 680;
+                                canvas.width = W;
+                                canvas.height = H;
+                                const ctx = canvas.getContext('2d');
+                                if (!ctx) return;
+
+                                // Fondo blanco
+                                ctx.fillStyle = '#FFFFFF';
+                                ctx.fillRect(0, 0, W, H);
+
+                                // Borde institucional
+                                ctx.strokeStyle = '#0F4C3A';
+                                ctx.lineWidth = 8;
+                                ctx.strokeRect(10, 10, W - 20, H - 20);
+
+                                // Cabecera verde institucional
+                                ctx.fillStyle = '#0F4C3A';
+                                ctx.fillRect(10, 10, W - 20, 118);
+
+                                // Título principal: ALCALDÍA DEL MUNICIPIO SILVA
+                                ctx.fillStyle = '#FFFFFF';
+                                ctx.textAlign = 'center';
+                                ctx.font = 'bold 26px Arial, sans-serif';
+                                ctx.fillText('ALCALDÍA DEL MUNICIPIO SILVA', W / 2, 56);
+
+                                // Subtítulo ISMA
+                                ctx.fillStyle = '#D1FAE5';
+                                ctx.font = 'bold 16px Arial, sans-serif';
+                                ctx.fillText('ISMA • SERVICIO DE ASEO URBANO', W / 2, 86);
+                                ctx.font = '13px Arial, sans-serif';
+                                ctx.fillText('Tucacas, Estado Falcón — Verificación Oficial QR', W / 2, 110);
+
+                                // Dibujar imagen QR centrada
+                                const img = new Image();
+                                img.onload = () => {
+                                  const qrSize = 350;
+                                  const qrX = (W - qrSize) / 2;
+                                  const qrY = 150;
+                                  ctx.drawImage(img, qrX, qrY, qrSize, qrSize);
+
+                                  // Marco suave alrededor del QR
+                                  ctx.strokeStyle = '#CBD5E1';
+                                  ctx.lineWidth = 2;
+                                  ctx.strokeRect(qrX - 10, qrY - 10, qrSize + 20, qrSize + 20);
+
+                                  // Datos del contribuyente
+                                  ctx.fillStyle = '#0F172A';
+                                  ctx.font = 'bold 18px Arial, sans-serif';
+                                  const nombre = String(viewData.Contribuyente || 'CONTRIBUYENTE').slice(0, 38);
+                                  ctx.fillText(nombre, W / 2, 545);
+
+                                  ctx.fillStyle = '#334155';
+                                  ctx.font = 'bold 16px monospace';
+                                  ctx.fillText(`RIF / C.I.: ${viewData.Identidad || 'N/A'}   |   CÓD: ${viewData.Codigo || 'N/A'}`, W / 2, 578);
+
+                                  // Franja inferior
+                                  ctx.fillStyle = '#F1F5F9';
+                                  ctx.fillRect(14, 608, W - 28, 58);
+                                  ctx.fillStyle = '#0F4C3A';
+                                  ctx.font = 'bold 13px Arial, sans-serif';
+                                  ctx.fillText('Escanea este código QR para validar solvencia y estado de cuenta', W / 2, 642);
+
+                                  const pngUrl = canvas.toDataURL('image/png');
+                                  const a = document.createElement('a');
+                                  a.href = pngUrl;
+                                  a.download = `QR_Alcaldia_Silva_${(viewData.Identidad || 'contribuyente').replace(/[^a-zA-Z0-9]/g, '_')}.png`;
+                                  document.body.appendChild(a);
+                                  a.click();
+                                  document.body.removeChild(a);
+                                };
+                                img.src = viewQrDataUrl;
+                              } catch (err) {
+                                console.error('Error descargando QR con encabezado:', err);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 px-3 py-1 rounded-lg transition-colors shadow-xs cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5 text-slate-500" /> Descargar Imagen QR
-                          </a>
+                          </button>
                         )}
                       </div>
                     </div>

@@ -100,6 +100,43 @@ export default function SupervisorRutaPage() {
   const todayStr = new Date().toISOString().split('T')[0];
 
   // Form states
+  const CRONOGRAMA_SEMANAL: Record<string, string[]> = {
+    Lunes: [
+      'Lunes — RUTA #1: Casco Central, Av. Silva, Iglesia, La Quinta, El Cañito y Marinas.',
+      'Lunes — RUTA #2: Av. Libertador, Av. Hugo Chávez y Calles de Servicio.',
+      'Lunes — RUTA #3: Carretera 1; Puente Izate Hasta el Elevado, Brisas del Mar, Km 60, Luxor (ambos sentidos).'
+    ],
+    Martes: [
+      'Martes — RUTA #1: Boca de Aroa, Parque Jurásico, Carretera Nacional, Los Corales, Caribean al Elevado.',
+      'Martes — RUTA #2: Las Delicias de Boca de Aroa (Todos los sectores).',
+      'Martes — RUTA #3: Granja El Tuque I.'
+    ],
+    Miércoles: [
+      'Miércoles — RUTA #1: Sanare y Buena Vista.',
+      'Miércoles — RUTA #2: Morrocoy, Agua Salabra.',
+      'Miércoles — RUTA #3: Av. Libertador y Calles de Servicio.'
+    ],
+    Jueves: [
+      'Jueves — RUTA #1: Izate, Brisas del Mar 2, Federico Eeckhout (Tucacas).',
+      'Jueves — RUTA #2: Ali Primera, Santa Rosa, 8 de Diciembre, Tucanica (Tucacas).',
+      'Jueves — RUTA #3: Las Lapas, Felipito y Santa Bárbara.'
+    ],
+    Viernes: [
+      'Viernes — RUTA #1: Pescadores, El Tuque II, El Calvario, Altos de Nueva Tucacas, José Laurencio Silva, Km 3 (Tucacas).',
+      'Viernes — RUTA #2: Coco Mango, Puerto Flechado, El Esfuerzo (Tucacas).'
+    ],
+    Sábado: [
+      'Sábado — RUTA #1: Av. Libertador de Tucacas, Av. Hugo Chávez y Calles de Servicio.',
+      'Sábado — RUTA #2: Carretera Boca de Aroa hasta Tucacas.'
+    ]
+  };
+  const DIAS_SEMANA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'] as const;
+  const getDiaActual = () => {
+    const idx = new Date().getDay(); // 0=Dom, 1=Lun .. 6=Sab
+    return idx >= 1 && idx <= 6 ? DIAS_SEMANA[idx - 1] : 'Lunes';
+  };
+
+  const [diaRuta, setDiaRuta] = useState<string>(getDiaActual);
   const [rutasDisponibles, setRutasDisponibles] = useState<any[]>([]);
   const [tipoVehiculo, setTipoVehiculo] = useState<'Compactadora' | 'Trimoto' | 'Volteo' | 'Barrido' | 'Desmalezamiento' | 'Limpieza'>('Compactadora');
   const [unidad, setUnidad] = useState('');
@@ -905,37 +942,69 @@ export default function SupervisorRutaPage() {
                 required
               />
               
-              {/* Desglose detallado de lugares y sectores de ruta según cronograma (REQ-OP-02) */}
-              <div className="mt-2 space-y-1.5">
-                <span className="text-[10px] text-slate-400 font-semibold block">Puntos y Sectores de Ruta Frecuentes:</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    'Ruta Especial: Cobertura de Días Anteriores / Contingencia',
-                    'Ruta 1: Casco Central, C. Ayacucho, Av. Silva',
-                    'Ruta 2: Morrocoy, Caño Salado, Las Delicias',
-                    'Ruta 3: Carretera Nacional, El Calvario',
-                    'Ruta 4: La Soledad, Sanare, José Félix Ribas',
-                    'Ruta 5: Zona Hotelera, Marina, C.C. Trébol',
-                    'Ruta 6: Boca de Aroa, Playa Norte, Áreas Verdes',
-                    'Barrido Central: Av. Silva, Plaza Bolívar, Calle Bermúdez',
-                    'Desmalezamiento: Entrada Nacional y Enlaces Viales'
-                  ].map((rText, idx) => (
+              {/* Selector por Día de la Semana y Rutas Establecidas (Cronograma Semanal ISMA) */}
+              <div className="mt-2.5 space-y-2.5 bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider">
+                    Seleccionar Día del Cronograma Semanal:
+                  </span>
+                  <span className="text-[10px] text-slate-400 font-mono">{diaRuta}</span>
+                </div>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                  {DIAS_SEMANA.map((dia) => (
                     <button
-                      key={idx}
+                      key={dia}
                       type="button"
-                      onClick={() => {
-                        setRuta(rText);
-                        localStorage.setItem('supervisor_last_ruta', rText);
-                      }}
-                      className={`text-[9px] px-2 py-1 rounded-lg border text-left transition-colors ${
-                        ruta === rText
-                          ? (rText.includes('Especial') ? 'bg-amber-500/20 text-amber-300 border-amber-500 font-bold' : 'bg-emerald-500/20 text-emerald-300 border-emerald-500')
-                          : (rText.includes('Especial') ? 'bg-amber-950/40 text-amber-400 border-amber-800/80 hover:border-amber-600 font-bold' : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white hover:border-slate-700')
+                      onClick={() => setDiaRuta(dia)}
+                      className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-all ${
+                        diaRuta === dia
+                          ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm shadow-emerald-600/30'
+                          : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white hover:border-slate-700'
                       }`}
                     >
-                      {rText}
+                      {dia}
                     </button>
                   ))}
+                </div>
+
+                <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
+                  <span className="text-[10px] text-slate-400 font-semibold block">
+                    Rutas establecidas para {diaRuta}:
+                  </span>
+                  <div className="flex flex-col gap-1.5">
+                    {(CRONOGRAMA_SEMANAL[diaRuta] || []).map((rText, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => {
+                          setRuta(rText);
+                          localStorage.setItem('supervisor_last_ruta', rText);
+                        }}
+                        className={`text-[11px] px-3 py-2 rounded-lg border text-left transition-colors leading-snug ${
+                          ruta === rText
+                            ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500 font-bold'
+                            : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
+                        }`}
+                      >
+                        {rText}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const esp = `${diaRuta} — Ruta Especial: Cobertura de Días Anteriores / Contingencia`;
+                        setRuta(esp);
+                        localStorage.setItem('supervisor_last_ruta', esp);
+                      }}
+                      className={`text-[10px] px-3 py-1.5 rounded-lg border text-left transition-colors ${
+                        ruta.includes('Ruta Especial')
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-500 font-bold'
+                          : 'bg-amber-950/30 text-amber-400 border-amber-800/70 hover:border-amber-600 font-semibold'
+                      }`}
+                    >
+                      Ruta Especial: Cobertura de Días Anteriores / Contingencia ({diaRuta})
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
