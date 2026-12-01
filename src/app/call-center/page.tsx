@@ -188,7 +188,7 @@ export default function CallCenterOperadorPage() {
           setIsAuth(true);
         }
       }
-    } catch {}
+    } catch { }
     setAuthLoading(false);
   }, []);
 
@@ -272,7 +272,7 @@ export default function CallCenterOperadorPage() {
 
       const [cfgRes, callsAll, facsPend, inmsAll, pagosMes, trabRes] = await Promise.all([
         supabase.from('sistema_config').select('valor').eq('id', 'call_center_config').maybeSingle(),
-        supabase.from('servicios_especiales').select('*').eq('tipo', 'call_center').order('created_at', { ascending: false }).limit(1000),
+        supabase.from('servicios_especiales').select('*').ilike('referencia', 'CALL-%').order('created_at', { ascending: false }).limit(1000),
         fetchAll('facturas', 'referencia, identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado'])),
         fetchAll('inmuebles', 'identidad, contribuyente, telefono, correo_electronico, direccion, sector, clasificacion, actividad_principal, cod_cont, inmueble, mmv_mes, saldo_favor_bs'),
         fetchAll('pagos_reportados', 'id, identidad, monto, estado, created_at, detalles', (q) =>
@@ -289,7 +289,7 @@ export default function CallCenterOperadorPage() {
           const parsed = typeof cfgRes.data.valor === 'string' ? JSON.parse(cfgRes.data.valor) : cfgRes.data.valor;
           metas = parsed?.metas || {};
           asignaciones = parsed?.asignaciones || {};
-        } catch {}
+        } catch { }
       }
 
       const miMetaKey = Object.keys(metas).find((k) => normUser(k) === uNorm);
@@ -368,7 +368,7 @@ export default function CallCenterOperadorPage() {
         .filter((l: any) => normUser(l.creado_por || '') === uNorm)
         .map((l: any) => {
           let notasParsed: any = {};
-          try { notasParsed = typeof l.notas === 'string' ? JSON.parse(l.notas) : (l.notas || {}); } catch {}
+          try { notasParsed = typeof l.notas === 'string' ? JSON.parse(l.notas) : (l.notas || {}); } catch { }
           return { ...l, notasParsed };
         });
       setMisLlamadas(propias);
@@ -378,7 +378,7 @@ export default function CallCenterOperadorPage() {
       let recMes = 0;
       pagosMes.forEach((p: any) => {
         let det: any = {};
-        try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch {}
+        try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch { }
         const cajeroNorm = normUser(det.cajero || '');
         const analistaNorm = normUser(det.analista || '');
         const pId = (p.identidad || '').trim().toUpperCase();
@@ -500,7 +500,7 @@ export default function CallCenterOperadorPage() {
       };
 
       const { error } = await supabase.from('servicios_especiales').insert({
-        tipo: 'call_center',
+        tipo: 'especial',
         identidad: callTarget.identidad,
         contribuyente: callTarget.contribuyente,
         descripcion: esPago
@@ -509,10 +509,10 @@ export default function CallCenterOperadorPage() {
         monto: esPago ? (parseFloat(montoPagado) || callTarget.deudaTotal) : 0,
         fecha: todayStr,
         notas: JSON.stringify(payloadNotas),
-        estado: esPago ? 'Cobro Exitoso' : (contactoEfectivo ? 'Contacto Sin Pago' : 'No Contactado'),
+        estado: esPago ? 'Pagado' : 'Pendiente',
         referencia: refCall,
         creado_por: operador.usuario,
-        origen: 'call_center',
+        origen: 'funcionario',
       });
 
       if (error) throw error;
@@ -804,27 +804,24 @@ export default function CallCenterOperadorPage() {
           <button
             type="button"
             onClick={() => setTab('cartera')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${
-              tab === 'cartera' ? 'bg-purple-700 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
-            }`}
+            className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${tab === 'cartera' ? 'bg-purple-700 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              }`}
           >
             <Target className="w-4 h-4" /> Usuarios por Llamar ({misMorosos.length})
           </button>
           <button
             type="button"
             onClick={() => setTab('recordatorios')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${
-              tab === 'recordatorios' ? 'bg-amber-500 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
-            }`}
+            className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${tab === 'recordatorios' ? 'bg-amber-500 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              }`}
           >
             <Bell className="w-4 h-4" /> Recordatorios y Agenda ({llamadasAgendadas.length})
           </button>
           <button
             type="button"
             onClick={() => setTab('historial')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${
-              tab === 'historial' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
-            }`}
+            className={`px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 ${tab === 'historial' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+              }`}
           >
             <Clock className="w-4 h-4" /> Mis Llamadas Registradas ({misLlamadas.length})
           </button>
@@ -901,11 +898,10 @@ export default function CallCenterOperadorPage() {
                           <td className="py-3 px-3 max-w-[200px]">
                             {ult ? (
                               <div>
-                                <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                                  ult.notasParsed.logro_pago
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}>
+                                <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-full ${ult.notasParsed.logro_pago
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-amber-100 text-amber-800'
+                                  }`}>
                                   {ult.notasParsed.logro_pago ? 'Pagó' : `Volver a llamar: ${ult.notasParsed.fecha_proximo_contacto || '—'}`}
                                 </span>
                                 <p className="text-[10px] text-slate-500 truncate mt-0.5" title={ult.notasParsed.observaciones}>
@@ -967,9 +963,8 @@ export default function CallCenterOperadorPage() {
                     <div key={llamada.id} className={`p-4 flex flex-wrap items-center justify-between gap-3 ${vencida ? 'bg-rose-50/40' : esHoy ? 'bg-amber-50/50' : ''}`}>
                       <div className="space-y-1 min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
-                            vencida ? 'bg-rose-100 text-rose-800' : esHoy ? 'bg-amber-200 text-amber-900' : 'bg-blue-100 text-blue-800'
-                          }`}>
+                          <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${vencida ? 'bg-rose-100 text-rose-800' : esHoy ? 'bg-amber-200 text-amber-900' : 'bg-blue-100 text-blue-800'
+                            }`}>
                             {vencida ? 'VENCIDA' : esHoy ? 'RECORDATORIO HOY' : 'PROGRAMADA'} • {fecha}
                           </span>
                           <span className="font-bold text-sm text-slate-800">{llamada.contribuyente}</span>
@@ -1132,11 +1127,10 @@ export default function CallCenterOperadorPage() {
                   <button
                     type="button"
                     onClick={() => setPagoLogrado('si')}
-                    className={`p-3.5 rounded-2xl border-2 font-black text-xs flex flex-col items-center gap-1 transition-all ${
-                      pagoLogrado === 'si'
-                        ? 'border-emerald-500 bg-emerald-50 text-emerald-800 shadow-sm'
-                        : 'border-slate-200 text-slate-500 hover:bg-slate-50'
-                    }`}
+                    className={`p-3.5 rounded-2xl border-2 font-black text-xs flex flex-col items-center gap-1 transition-all ${pagoLogrado === 'si'
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-800 shadow-sm'
+                      : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                      }`}
                   >
                     <CheckCircle2 className="w-6 h-6 text-emerald-600" />
                     SÍ, PAGÓ
@@ -1144,11 +1138,10 @@ export default function CallCenterOperadorPage() {
                   <button
                     type="button"
                     onClick={() => setPagoLogrado('no')}
-                    className={`p-3.5 rounded-2xl border-2 font-black text-xs flex flex-col items-center gap-1 transition-all ${
-                      pagoLogrado === 'no'
-                        ? 'border-amber-500 bg-amber-50 text-amber-900 shadow-sm'
-                        : 'border-slate-200 text-slate-500 hover:bg-slate-50'
-                    }`}
+                    className={`p-3.5 rounded-2xl border-2 font-black text-xs flex flex-col items-center gap-1 transition-all ${pagoLogrado === 'no'
+                      ? 'border-amber-500 bg-amber-50 text-amber-900 shadow-sm'
+                      : 'border-slate-200 text-slate-500 hover:bg-slate-50'
+                      }`}
                   >
                     <XCircle className="w-6 h-6 text-amber-600" />
                     NO PAGÓ (AGENDAR)
@@ -1244,9 +1237,8 @@ export default function CallCenterOperadorPage() {
                 <button
                   type="submit"
                   disabled={savingCall}
-                  className={`px-5 py-2 rounded-xl text-white text-xs font-black shadow-sm disabled:opacity-50 ${
-                    pagoLogrado === 'si' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-purple-600 hover:bg-purple-700'
-                  }`}
+                  className={`px-5 py-2 rounded-xl text-white text-xs font-black shadow-sm disabled:opacity-50 ${pagoLogrado === 'si' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-purple-600 hover:bg-purple-700'
+                    }`}
                 >
                   {savingCall ? 'Guardando...' : pagoLogrado === 'si' ? 'Confirmar Pago Logrado 🎉' : 'Guardar Nota y Recordatorio'}
                 </button>

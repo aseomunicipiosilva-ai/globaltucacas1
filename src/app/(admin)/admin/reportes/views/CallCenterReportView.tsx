@@ -121,7 +121,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
     setLoadingMorosos(true);
     try {
       const [callsRes, trabRes, cfgRes] = await Promise.all([
-        supabase.from('servicios_especiales').select('*').eq('tipo', 'call_center').order('created_at', { ascending: false }),
+        supabase.from('servicios_especiales').select('*').ilike('referencia', 'CALL-%').order('created_at', { ascending: false }),
         supabase.from('trabajadores').select('id, nombre, usuario, rol, estado').eq('estado', 'Activo').order('nombre', { ascending: true }),
         supabase.from('sistema_config').select('valor').eq('id', 'call_center_config').maybeSingle(),
       ]);
@@ -559,17 +559,17 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
       };
 
       const { error } = await supabase.from('servicios_especiales').insert({
-        tipo: 'call_center',
+        tipo: 'especial',
         identidad: identidad.trim() || 'S/R',
         contribuyente: contribuyente.trim(),
         descripcion: `Gestión Call Center: ${contribuyente.trim()} — Contacto: ${contactoEfectivo ? 'SÍ' : 'NO'} | Pago: ${logroPago ? 'SÍ' : 'NO'}`,
         monto: parseFloat(montoCompromiso) || 0,
         fecha: new Date().toISOString().split('T')[0],
         notas: JSON.stringify(payloadNotas),
-        estado: logroPago ? 'Cobro Exitoso' : (contactoEfectivo ? 'Contacto Sin Pago' : 'No Contactado'),
+        estado: logroPago ? 'Pagado' : 'Pendiente',
         referencia: refCall,
         creado_por: currentUser,
-        origen: 'call_center'
+        origen: 'funcionario'
       });
 
       if (error) throw error;
