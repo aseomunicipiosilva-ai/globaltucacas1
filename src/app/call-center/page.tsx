@@ -642,7 +642,6 @@ export default function CallCenterOperadorPage() {
               {pctMetaMes >= 100 ? <Trophy className="w-6 h-6 text-amber-300" /> : <Sparkles className="w-6 h-6 text-amber-300" />}
             </div>
             <div>
-              <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-100">Mensaje de Apoyo</p>
               <p className="text-xs sm:text-sm font-bold leading-snug">{mensajeMotivacional}</p>
             </div>
           </div>
