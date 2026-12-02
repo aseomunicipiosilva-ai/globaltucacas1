@@ -139,6 +139,17 @@ export default function SupervisorRutaPage() {
   };
 
   const [diaRuta, setDiaRuta] = useState<string>(getDiaActual);
+  const AVENIDAS_OPERATIVAS = [
+    'Av. Principal',
+    'Av. Hugo Chávez',
+    'Vías de Servicio'
+  ] as const;
+  const TURNOS_TRIMOTO = [
+    { id: 'manana', label: 'Turno de la Mañana (7:00 am a 3:00 pm) — Diurno' },
+    { id: 'tarde', label: 'Turno de la Tarde (2:00 pm a 9:00 pm) — Nocturno' }
+  ] as const;
+  const [turnoTrimoto, setTurnoTrimoto] = useState<string>(TURNOS_TRIMOTO[0].label);
+  const [avenidaTrimoto, setAvenidaTrimoto] = useState<string>(AVENIDAS_OPERATIVAS[0]);
   const [rutasDisponibles, setRutasDisponibles] = useState<any[]>([]);
   const [tipoVehiculo, setTipoVehiculo] = useState<'Compactadora' | 'Trimoto' | 'Volteo' | 'Barrido' | 'Desmalezamiento' | 'Limpieza'>('Compactadora');
   const [unidad, setUnidad] = useState('');
@@ -1346,71 +1357,189 @@ export default function SupervisorRutaPage() {
                 required
               />
               
-              {/* Selector por Día de la Semana y Rutas Establecidas (Cronograma Semanal ISMA) */}
-              <div className="mt-2.5 space-y-2.5 bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider">
-                    Seleccionar Día del Cronograma Semanal:
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-mono">{diaRuta}</span>
-                </div>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-                  {DIAS_SEMANA.map((dia) => (
-                    <button
-                      key={dia}
-                      type="button"
-                      onClick={() => setDiaRuta(dia)}
-                      className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-all ${
-                        diaRuta === dia
-                          ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm shadow-emerald-600/30'
-                          : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white hover:border-slate-700'
-                      }`}
-                    >
-                      {dia}
-                    </button>
-                  ))}
-                </div>
+              {/* Selector de Cronograma según Tipo de Vehículo */}
+              {tipoVehiculo === 'Trimoto' ? (
+                <div className="mt-2.5 space-y-3 bg-slate-950/70 border border-cyan-500/30 rounded-xl p-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] text-cyan-400 font-bold uppercase tracking-wider">
+                      Cronograma Diario Trimoto (Diurno / Nocturno)
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">Diario</span>
+                  </div>
 
-                <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
-                  <span className="text-[10px] text-slate-400 font-semibold block">
-                    Rutas establecidas para {diaRuta}:
-                  </span>
-                  <div className="flex flex-col gap-1.5">
-                    {(CRONOGRAMA_SEMANAL[diaRuta] || []).map((rText, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => {
-                          setRuta(rText);
-                          localStorage.setItem('supervisor_last_ruta', rText);
-                        }}
-                        className={`text-[11px] px-3 py-2 rounded-lg border text-left transition-colors leading-snug ${
-                          ruta === rText
-                            ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500 font-bold'
-                            : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
-                        }`}
-                      >
-                        {rText}
-                      </button>
-                    ))}
+                  {/* Turno */}
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] text-slate-400 font-semibold block">
+                      1. Seleccionar Turno:
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {TURNOS_TRIMOTO.map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            setTurnoTrimoto(t.label);
+                            const rTxt = `Trimoto (${t.label}) — ${avenidaTrimoto}`;
+                            setRuta(rTxt);
+                            localStorage.setItem('supervisor_last_ruta', rTxt);
+                          }}
+                          className={`py-2 px-3 rounded-lg text-[11px] font-bold border text-left transition-all ${
+                            turnoTrimoto === t.label
+                              ? 'bg-cyan-600 text-white border-cyan-400 shadow-sm shadow-cyan-600/30'
+                              : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
+                          }`}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Avenidas */}
+                  <div className="space-y-1.5 pt-2 border-t border-slate-800/80">
+                    <span className="text-[10px] text-slate-400 font-semibold block">
+                      2. Seleccionar Avenida:
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                      {AVENIDAS_OPERATIVAS.map((av) => (
+                        <button
+                          key={av}
+                          type="button"
+                          onClick={() => {
+                            setAvenidaTrimoto(av);
+                            const rTxt = `Trimoto (${turnoTrimoto}) — ${av}`;
+                            setRuta(rTxt);
+                            localStorage.setItem('supervisor_last_ruta', rTxt);
+                          }}
+                          className={`py-2 px-3 rounded-lg text-[11px] font-bold border text-center transition-all ${
+                            avenidaTrimoto === av && ruta.includes(av)
+                              ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500'
+                              : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
+                          }`}
+                        >
+                          {av}
+                        </button>
+                      ))}
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
-                        const esp = `${diaRuta} — Ruta Especial: Cobertura de Días Anteriores / Contingencia`;
-                        setRuta(esp);
-                        localStorage.setItem('supervisor_last_ruta', esp);
+                        const todas = 'Av. Principal, Av. Hugo Chávez y Vías de Servicio';
+                        setAvenidaTrimoto(todas);
+                        const rTxt = `Trimoto (${turnoTrimoto}) — ${todas}`;
+                        setRuta(rTxt);
+                        localStorage.setItem('supervisor_last_ruta', rTxt);
                       }}
-                      className={`text-[10px] px-3 py-1.5 rounded-lg border text-left transition-colors ${
-                        ruta.includes('Ruta Especial')
-                          ? 'bg-amber-500/20 text-amber-300 border-amber-500 font-bold'
-                          : 'bg-amber-950/30 text-amber-400 border-amber-800/70 hover:border-amber-600 font-semibold'
+                      className={`w-full text-[10px] px-3 py-1.5 rounded-lg border text-center transition-colors ${
+                        ruta.includes('Av. Principal, Av. Hugo Chávez y Vías de Servicio')
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500 font-bold'
+                          : 'bg-slate-900/70 text-cyan-300 border-cyan-800/60 hover:border-cyan-500 font-semibold'
                       }`}
                     >
-                      Ruta Especial: Cobertura de Días Anteriores / Contingencia ({diaRuta})
+                      Todas las Avenidas (Av. Principal, Av. Hugo Chávez y Vías de Servicio)
                     </button>
                   </div>
                 </div>
-              </div>
+              ) : (
+                <div className="mt-2.5 space-y-2.5 bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+                  {/* Para Volteo, Barrido, Desmalezamiento y Limpieza: mostrar también todas las Avenidas principales */}
+                  {tipoVehiculo !== 'Compactadora' && (
+                    <div className="space-y-1.5 pb-2 border-b border-slate-800/80">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">
+                          Avenidas Principales (Apoyo / Solicitud):
+                        </span>
+                        <span className="text-[9px] text-slate-400">{tipoVehiculo}</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {AVENIDAS_OPERATIVAS.map((av) => (
+                          <button
+                            key={av}
+                            type="button"
+                            onClick={() => {
+                              const rTxt = `${tipoVehiculo} — ${av}`;
+                              setRuta(rTxt);
+                              localStorage.setItem('supervisor_last_ruta', rTxt);
+                            }}
+                            className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border text-center transition-colors ${
+                              ruta === `${tipoVehiculo} — ${av}`
+                                ? 'bg-amber-500/20 text-amber-200 border-amber-500'
+                                : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
+                            }`}
+                          >
+                            {av}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider">
+                      {tipoVehiculo === 'Compactadora'
+                        ? 'Seleccionar Día del Cronograma Semanal:'
+                        : 'Todas las Rutas del Cronograma (Solicitud / Apoyo):'}
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">{diaRuta}</span>
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    {DIAS_SEMANA.map((dia) => (
+                      <button
+                        key={dia}
+                        type="button"
+                        onClick={() => setDiaRuta(dia)}
+                        className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-all ${
+                          diaRuta === dia
+                            ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm shadow-emerald-600/30'
+                            : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white hover:border-slate-700'
+                        }`}
+                      >
+                        {dia}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
+                    <span className="text-[10px] text-slate-400 font-semibold block">
+                      Rutas establecidas para {diaRuta}:
+                    </span>
+                    <div className="flex flex-col gap-1.5">
+                      {(CRONOGRAMA_SEMANAL[diaRuta] || []).map((rText, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            setRuta(rText);
+                            localStorage.setItem('supervisor_last_ruta', rText);
+                          }}
+                          className={`text-[11px] px-3 py-2 rounded-lg border text-left transition-colors leading-snug ${
+                            ruta === rText
+                              ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500 font-bold'
+                              : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
+                          }`}
+                        >
+                          {rText}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const esp = `${diaRuta} — Ruta Especial: Solicitud / Apoyo de Supervisor (${tipoVehiculo})`;
+                          setRuta(esp);
+                          localStorage.setItem('supervisor_last_ruta', esp);
+                        }}
+                        className={`text-[10px] px-3 py-1.5 rounded-lg border text-left transition-colors ${
+                          ruta.includes('Ruta Especial')
+                            ? 'bg-amber-500/20 text-amber-300 border-amber-500 font-bold'
+                            : 'bg-amber-950/30 text-amber-400 border-amber-800/70 hover:border-amber-600 font-semibold'
+                        }`}
+                      >
+                        Ruta Especial: Solicitud / Apoyo de Supervisor ({diaRuta})
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* CHOFER & TONELADAS */}
