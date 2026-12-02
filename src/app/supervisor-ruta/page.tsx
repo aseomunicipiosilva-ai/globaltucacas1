@@ -167,9 +167,6 @@ export default function SupervisorRutaPage() {
   const [avenidaTrimoto, setAvenidaTrimoto] = useState<string>(AVENIDAS_OPERATIVAS[0]);
   const [rutasMarcadasDia, setRutasMarcadasDia] = useState<string[]>([]);
   const [rutasDisponibles, setRutasDisponibles] = useState<any[]>([]);
-  const [flotaRegistrada, setFlotaRegistrada] = useState<any[]>([]);
-  const [vehiculosAsignadosUsuario, setVehiculosAsignadosUsuario] = useState<any[]>([]);
-  const [rutasAsignadasUsuario, setRutasAsignadasUsuario] = useState<any[]>([]);
 
   const toggleRutaDia = (item: string) => {
     setRutasMarcadasDia((prev) => {
@@ -471,89 +468,17 @@ export default function SupervisorRutaPage() {
 
     loadMantenimientos();
 
-    // Cargar rutas existentes + flota registrada + asignaciones del supervisor conectado
-    const loadRutasYAsignaciones = async () => {
+    // Cargar rutas existentes
+    const loadRutas = async () => {
       try {
-        const [apiRes, rutasDbRes, metaRes, flotaRes] = await Promise.all([
-          fetch('/api/supervisor-rutas/rutas').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-          supabase.from('rutas').select('*'),
-          supabase.from('sistema_config').select('valor').eq('id', 'rutas_asignaciones_meta').maybeSingle(),
-          supabase.from('sistema_config').select('valor').eq('id', 'flota_vehiculos_catalogo').maybeSingle(),
-        ]);
-
-        const rutasList = (rutasDbRes.data && rutasDbRes.data.length > 0) ? rutasDbRes.data : (Array.isArray(apiRes) ? apiRes : []);
-        if (rutasList.length > 0) setRutasDisponibles(rutasList);
-
-        let flotaList: any[] = [];
-        if (flotaRes.data?.valor) {
-          try {
-            const p = typeof flotaRes.data.valor === 'string' ? JSON.parse(flotaRes.data.valor) : flotaRes.data.valor;
-            if (Array.isArray(p)) flotaList = p;
-          } catch {}
-        }
-        setFlotaRegistrada(flotaList);
-
-        let metaMap: Record<string, any> = {};
-        if (metaRes.data?.valor) {
-          try {
-            const p = typeof metaRes.data.valor === 'string' ? JSON.parse(metaRes.data.valor) : metaRes.data.valor;
-            if (p && typeof p === 'object') metaMap = p;
-          } catch {}
-        }
-
-        const supUserNorm = String(supervisorData?.usuario || '').trim().toLowerCase();
-        const supNameNorm = String(supervisorData?.nombre || supervisor || '').trim().toLowerCase();
-        const matchesSup = (u?: string, n?: string) => {
-          const cu = String(u || '').trim().toLowerCase();
-          const cn = String(n || '').trim().toLowerCase();
-          if (supUserNorm && cu && cu === supUserNorm) return true;
-          if (supNameNorm && cn && cn === supNameNorm) return true;
-          return false;
-        };
-
-        const misVehs = flotaList.filter((v) => matchesSup(v.supervisorUsuario, v.supervisorNombre));
-        setVehiculosAsignadosUsuario(misVehs);
-
-        const misRutas = rutasList
-          .map((r: any) => ({ ...r, _meta: metaMap[r.id] || {} }))
-          .filter((r: any) => matchesSup(r._meta.supervisorUsuario, r._meta.supervisorNombre));
-        setRutasAsignadasUsuario(misRutas);
-
-        // Auto-precargar vehículo y ruta asignada para hoy (si corresponde)
-        const diaHoy = getDiaActual();
-        const rutaHoy = misRutas.find((r: any) => String(r.frecuencia || '').toLowerCase() === diaHoy.toLowerCase()) || misRutas[0];
-        if (rutaHoy) {
-          const m = rutaHoy._meta || {};
-          if (m.tipoVehiculo) setTipoVehiculo(m.tipoVehiculo);
-          const uTexto = m.vehiculoNombre || (rutaHoy.vehiculo && rutaHoy.vehiculo !== 'N/A' ? rutaHoy.vehiculo : '');
-          if (uTexto) {
-            setUnidad(uTexto);
-            localStorage.setItem('supervisor_last_unidad', uTexto);
-          }
-          const cTexto = m.chofer || (rutaHoy.chofer && rutaHoy.chofer !== 'Sin Asignar' ? rutaHoy.chofer : '');
-          if (cTexto) {
-            setChofer(cTexto);
-            localStorage.setItem('supervisor_last_chofer', cTexto);
-          }
-          const rTexto = `${rutaHoy.frecuencia} — ${rutaHoy.nombre}: ${rutaHoy.sectores}`;
-          setRuta(rTexto);
-          localStorage.setItem('supervisor_last_ruta', rTexto);
-        } else if (misVehs.length > 0) {
-          const v0 = misVehs[0];
-          if (v0.tipo) setTipoVehiculo(v0.tipo);
-          const uTexto = v0.placa ? `${v0.unidad} (${v0.placa})` : v0.unidad;
-          if (uTexto) {
-            setUnidad(uTexto);
-            localStorage.setItem('supervisor_last_unidad', uTexto);
-          }
-          if (v0.chofer) {
-            setChofer(v0.chofer);
-            localStorage.setItem('supervisor_last_chofer', v0.chofer);
-          }
+        const res = await fetch('/api/supervisor-rutas/rutas');
+        if (res.ok) {
+          const list = await res.json();
+          if (list && list.length > 0) setRutasDisponibles(list);
         }
       } catch (e) {}
     };
-    loadRutasYAsignaciones();
+    loadRutas();
 
     // Iniciar obtención de GPS
     solicitarGPS();
@@ -1359,98 +1284,6 @@ export default function SupervisorRutaPage() {
               </p>
             </div>
 
-            {/* ASIGNACIÓN DEL SUPERVISOR (DESDE PROGRAMACIÓN DE RUTAS Y FLOTA) */}
-            {(vehiculosAsignadosUsuario.length > 0 || rutasAsignadasUsuario.length > 0) && (
-              <div className="p-3.5 rounded-2xl bg-emerald-950/50 border border-emerald-500/40 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
-                    <Truck className="w-3.5 h-3.5" /> Tu Asignación Programada
-                  </span>
-                  <span className="text-[10px] font-bold text-emerald-400/80">
-                    {rutasAsignadasUsuario.length} ruta(s) · {vehiculosAsignadosUsuario.length} unidad(es)
-                  </span>
-                </div>
-
-                {vehiculosAsignadosUsuario.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {vehiculosAsignadosUsuario.map((v: any) => {
-                      const uLabel = v.placa ? `${v.unidad} (${v.placa})` : v.unidad;
-                      return (
-                        <button
-                          key={v.id}
-                          type="button"
-                          onClick={() => {
-                            if (v.tipo) setTipoVehiculo(v.tipo);
-                            setUnidad(uLabel);
-                            localStorage.setItem('supervisor_last_unidad', uLabel);
-                            if (v.chofer) {
-                              setChofer(v.chofer);
-                              localStorage.setItem('supervisor_last_chofer', v.chofer);
-                            }
-                          }}
-                          className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors ${
-                            unidad === uLabel
-                              ? 'bg-emerald-500 text-slate-950 border-emerald-400'
-                              : 'bg-slate-900/90 text-emerald-200 border-emerald-500/30 hover:border-emerald-400'
-                          }`}
-                        >
-                          🚛 {uLabel} [{v.tipo}]
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {rutasAsignadasUsuario.length > 0 && (
-                  <div className="space-y-1.5">
-                    {rutasAsignadasUsuario.map((r: any) => {
-                      const m = r._meta || {};
-                      const rLabel = `${r.frecuencia} — ${r.nombre}: ${r.sectores}`;
-                      const isSelected = ruta === rLabel;
-                      return (
-                        <button
-                          key={r.id}
-                          type="button"
-                          onClick={() => {
-                            if (m.tipoVehiculo) setTipoVehiculo(m.tipoVehiculo);
-                            const uTxt = m.vehiculoNombre || (r.vehiculo && r.vehiculo !== 'N/A' ? r.vehiculo : '');
-                            if (uTxt) {
-                              setUnidad(uTxt);
-                              localStorage.setItem('supervisor_last_unidad', uTxt);
-                            }
-                            const cTxt = m.chofer || (r.chofer && r.chofer !== 'Sin Asignar' ? r.chofer : '');
-                            if (cTxt) {
-                              setChofer(cTxt);
-                              localStorage.setItem('supervisor_last_chofer', cTxt);
-                            }
-                            setRuta(rLabel);
-                            localStorage.setItem('supervisor_last_ruta', rLabel);
-                          }}
-                          className={`w-full text-left px-3 py-2 rounded-xl border text-xs transition-all ${
-                            isSelected
-                              ? 'bg-emerald-500/20 border-emerald-400 text-white'
-                              : 'bg-slate-900/70 border-slate-700/80 text-slate-300 hover:border-emerald-500/50'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-extrabold text-emerald-300">
-                              {r.frecuencia} · {r.nombre}
-                            </span>
-                            {(m.vehiculoNombre || (r.vehiculo && r.vehiculo !== 'N/A')) && (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-emerald-200">
-                                {m.vehiculoNombre || r.vehiculo}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-300 truncate mt-0.5">{r.sectores}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
             {/* TIPO DE VEHÍCULO / SERVICIO OPERATIVO (REQ-OP-04) */}
             <div>
               <label className="block text-[11px] font-bold text-slate-300 uppercase mb-1.5">
@@ -1512,61 +1345,30 @@ export default function SupervisorRutaPage() {
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500 font-semibold"
                   required
                 />
-                {/* Botones de selección rápida de unidad (prioriza flota registrada en /admin/rutas) */}
+                {/* Botones de selección rápida de unidad */}
                 <div className="flex flex-wrap gap-1.5">
-                  {(() => {
-                    const registradosDelTipo = flotaRegistrada.filter(
-                      (v) => v.tipo === tipoVehiculo && v.estado !== 'Inactivo'
-                    );
-                    if (registradosDelTipo.length > 0) {
-                      return registradosDelTipo.map((v) => {
-                        const uLabel = v.placa ? `${v.unidad} (${v.placa})` : v.unidad;
-                        return (
-                          <button
-                            key={v.id}
-                            type="button"
-                            onClick={() => {
-                              setUnidad(uLabel);
-                              localStorage.setItem('supervisor_last_unidad', uLabel);
-                              if (v.chofer) {
-                                setChofer(v.chofer);
-                                localStorage.setItem('supervisor_last_chofer', v.chofer);
-                              }
-                            }}
-                            className={`text-[10px] font-bold px-2.5 py-1 rounded-lg border transition-colors ${
-                              unidad === uLabel
-                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
-                                : 'bg-slate-950 text-slate-300 border-slate-700 hover:border-emerald-500/50'
-                            }`}
-                          >
-                            {uLabel}
-                          </button>
-                        );
-                      });
-                    }
-                    return [
-                      `${tipoVehiculo} #01`,
-                      `${tipoVehiculo} #02`,
-                      `${tipoVehiculo} #03`,
-                      `${tipoVehiculo} #04`
-                    ].map((u) => (
-                      <button
-                        key={u}
-                        type="button"
-                        onClick={() => {
-                          setUnidad(u);
-                          localStorage.setItem('supervisor_last_unidad', u);
-                        }}
-                        className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-colors ${
-                          unidad === u
-                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
-                            : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700'
-                        }`}
-                      >
-                        {u}
-                      </button>
-                    ));
-                  })()}
+                  {[
+                    `${tipoVehiculo} #01`,
+                    `${tipoVehiculo} #02`,
+                    `${tipoVehiculo} #03`,
+                    `${tipoVehiculo} #04`
+                  ].map((u) => (
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => {
+                        setUnidad(u);
+                        localStorage.setItem('supervisor_last_unidad', u);
+                      }}
+                      className={`text-[10px] font-bold px-2 py-1 rounded-lg border transition-colors ${
+                        unidad === u 
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' 
+                          : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700'
+                      }`}
+                    >
+                      {u}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
