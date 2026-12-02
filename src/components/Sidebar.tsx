@@ -96,6 +96,7 @@ export default function Sidebar() {
   // Modo Desarrollador oculto (doble clic al logo + clave dzara)
   const [isDevMode, setIsDevMode] = useState(false);
   const [devModalOpen, setDevModalOpen] = useState(false);
+  const [devInitialSearch, setDevInitialSearch] = useState('');
   const [isEditingMenu, setIsEditingMenu] = useState(false);
 
   // Layout global guardado + borrador mientras se edita inline
@@ -183,6 +184,32 @@ export default function Sidebar() {
   useEffect(() => {
     loadMenuConfig();
   }, [loadMenuConfig]);
+
+  // Alt + clic en cualquier código/cédula de la pantalla cuando Modo Desarrollador está activo
+  useEffect(() => {
+    if (!isDevMode) return;
+    const handleAltClick = (e: MouseEvent) => {
+      if (!e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      // Ignorar clics dentro del propio modal
+      if (target.closest('[data-dev-modal="1"]')) return;
+      const sel = window.getSelection()?.toString().trim();
+      const rawText = sel || (target.innerText || target.textContent || '').trim();
+      if (!rawText) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      // Extraer RIF/Cédula, referencia de factura o código si existe; si no, las primeras palabras
+      const match =
+        rawText.match(/\b(?:CM-[A-Z0-9-]+|[VJEG]-?\d{5,10}|[CI]-\d{4,})\b/i)?.[0] ||
+        rawText.split(/\s+/).slice(0, 4).join(' ').slice(0, 40);
+      setDevInitialSearch(match);
+      setDevModalOpen(true);
+    };
+    window.addEventListener('click', handleAltClick, true);
+    return () => window.removeEventListener('click', handleAltClick, true);
+  }, [isDevMode]);
 
   const persistLayout = async (cfg: SidebarLayoutConfig) => {
     setSavingLayout(true);
@@ -1183,23 +1210,18 @@ export default function Sidebar() {
       <DevModeModal
         isOpen={devModalOpen}
         isDevMode={isDevMode}
+        initialSearch={devInitialSearch}
         menuItems={fullMenuAseo.map((m) => ({ name: m.name, href: m.href }))}
         menuConfig={modalCompatConfig}
-        onClose={() => setDevModalOpen(false)}
+        onClose={() => {
+          setDevModalOpen(false);
+          setDevInitialSearch('');
+        }}
+        onStartInlineMenuEdit={() => startEditingMenu()}
         onUnlock={() => {
           setIsDevMode(true);
-          setDevModalOpen(false);
+          setDevModalOpen(true);
           try { sessionStorage.setItem('dev_god_mode', '1'); } catch {}
-          // Abrir automáticamente el editor inline al desbloquear Modo Desarrollador
-          const clone: SidebarLayoutConfig = {
-            nodes: effectiveLayout.nodes.map((n) =>
-              n.type === 'folder' ? { ...n, items: [...n.items] } : { ...n }
-            ),
-            hiddenHrefs: [...effectiveLayout.hiddenHrefs],
-            customLabels: { ...effectiveLayout.customLabels },
-          };
-          setDraftLayout(clone);
-          setIsEditingMenu(true);
         }}
         onLock={() => {
           setIsDevMode(false);

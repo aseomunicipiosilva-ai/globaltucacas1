@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   X,
   Terminal,
@@ -16,11 +16,18 @@ import {
   RotateCcw,
   Settings2,
   Database,
-  ShieldCheck,
   Loader2,
   CheckCircle2,
   BellOff,
-  LogOut
+  LogOut,
+  Zap,
+  Search,
+  History,
+  Menu,
+  RefreshCw,
+  Undo2,
+  ArrowLeft,
+  Edit3
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
@@ -32,13 +39,9 @@ export interface MenuFolder {
 
 export interface SidebarMenuConfig {
   folders: MenuFolder[];
-  /** href -> folderId (o '' para raíz sin carpeta) */
   itemFolder: Record<string, string>;
-  /** hrefs ocultos para usuarios normales */
   hiddenHrefs: string[];
-  /** orden personalizado de hrefs */
   itemOrder: string[];
-  /** nombres personalizados opcionales href -> label */
   customLabels?: Record<string, string>;
 }
 
@@ -57,14 +60,142 @@ export interface MenuItemDef {
   href: string;
 }
 
+interface TableDef {
+  id: string;
+  label: string;
+  pk: string;
+  searchCols: string[];
+  orderCol: string;
+  titleCol: string;
+  subCols: string[];
+}
+
+const SYSTEM_TABLES: TableDef[] = [
+  {
+    id: 'inmuebles',
+    label: 'Contribuyentes / Inmuebles',
+    pk: 'id',
+    searchCols: ['contribuyente', 'identidad', 'cod_cont', 'inmueble', 'sector'],
+    orderCol: 'id',
+    titleCol: 'contribuyente',
+    subCols: ['identidad', 'cod_cont', 'inmueble', 'estado', 'saldo_favor_bs'],
+  },
+  {
+    id: 'facturas',
+    label: 'Recibos / Facturas',
+    pk: 'id',
+    searchCols: ['referencia', 'identidad', 'contribuyente', 'estado'],
+    orderCol: 'id',
+    titleCol: 'referencia',
+    subCols: ['contribuyente', 'identidad', 'emision', 'monto', 'estado'],
+  },
+  {
+    id: 'pagos_reportados',
+    label: 'Pagos Reportados / Conciliación',
+    pk: 'id',
+    searchCols: ['identidad', 'referencia', 'banco', 'estado', 'tipo'],
+    orderCol: 'id',
+    titleCol: 'referencia',
+    subCols: ['identidad', 'monto', 'banco', 'tipo', 'estado'],
+  },
+  {
+    id: 'servicios_especiales',
+    label: 'Servicios Especiales / Call Center',
+    pk: 'id',
+    searchCols: ['referencia', 'identidad', 'contribuyente', 'tipo', 'estado'],
+    orderCol: 'id',
+    titleCol: 'referencia',
+    subCols: ['contribuyente', 'identidad', 'tipo', 'monto', 'estado'],
+  },
+  {
+    id: 'convenios',
+    label: 'Convenios de Pago',
+    pk: 'id',
+    searchCols: ['identidad', 'contribuyente', 'estado'],
+    orderCol: 'id',
+    titleCol: 'contribuyente',
+    subCols: ['identidad', 'estado'],
+  },
+  {
+    id: 'trabajadores',
+    label: 'Trabajadores / Usuarios',
+    pk: 'id',
+    searchCols: ['nombre', 'usuario', 'rol', 'estado'],
+    orderCol: 'id',
+    titleCol: 'nombre',
+    subCols: ['usuario', 'rol', 'estado'],
+  },
+  {
+    id: 'pre_registros',
+    label: 'Pre-registros WEB',
+    pk: 'id',
+    searchCols: ['contribuyente', 'identidad', 'correo_electronico'],
+    orderCol: 'id',
+    titleCol: 'contribuyente',
+    subCols: ['identidad', 'telefono'],
+  },
+  {
+    id: 'reclamos',
+    label: 'Buzón / Reclamos',
+    pk: 'id',
+    searchCols: ['identidad', 'contribuyente', 'asunto', 'estado'],
+    orderCol: 'id',
+    titleCol: 'asunto',
+    subCols: ['identidad', 'estado'],
+  },
+  {
+    id: 'certificados',
+    label: 'Certificados / Solvencias',
+    pk: 'id',
+    searchCols: ['codigo', 'identidad', 'contribuyente'],
+    orderCol: 'id',
+    titleCol: 'codigo',
+    subCols: ['contribuyente', 'identidad'],
+  },
+  {
+    id: 'sistema_config',
+    label: 'Configuración Global (sistema_config)',
+    pk: 'id',
+    searchCols: ['id'],
+    orderCol: 'id',
+    titleCol: 'id',
+    subCols: [],
+  },
+  {
+    id: 'audit',
+    label: 'Auditoría',
+    pk: 'id',
+    searchCols: ['accion', 'modulo'],
+    orderCol: 'id',
+    titleCol: 'accion',
+    subCols: ['modulo', 'created_at'],
+  },
+];
+
+interface HistoryEntry {
+  id: string;
+  timestamp: string;
+  table: string;
+  pkCol: string;
+  pkVal: any;
+  action: 'update' | 'delete';
+  before: Record<string, any>;
+  after?: Record<string, any>;
+  label: string;
+}
+
+const HISTORY_STORAGE_KEY = 'dev_god_history_v1';
+
 interface DevModeModalProps {
   isOpen: boolean;
   isDevMode: boolean;
+  initialSearch?: string;
   menuItems: MenuItemDef[];
   menuConfig: SidebarMenuConfig;
   onClose: () => void;
   onUnlock: () => void;
   onLock: () => void;
+  onStartInlineMenuEdit: () => void;
   onSaveMenuConfig: (cfg: SidebarMenuConfig) => Promise<void>;
   onResetSeenNotifs: () => void;
 }
@@ -72,11 +203,13 @@ interface DevModeModalProps {
 export default function DevModeModal({
   isOpen,
   isDevMode,
+  initialSearch = '',
   menuItems,
   menuConfig,
   onClose,
   onUnlock,
   onLock,
+  onStartInlineMenuEdit,
   onSaveMenuConfig,
   onResetSeenNotifs,
 }: DevModeModalProps) {
@@ -84,26 +217,75 @@ export default function DevModeModal({
   const [authError, setAuthError] = useState('');
   const [checkingAuth, setCheckingAuth] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'menu' | 'sistema'>('menu');
+  const [activeTab, setActiveTab] = useState<'buscar' | 'tablas' | 'menu' | 'historial'>('buscar');
+  const [statusMsg, setStatusMsg] = useState('');
 
-  // Estado local editable del menú
+  // --- TAB 1: BUSCAR Y EDITAR GLOBAL ---
+  const [globalQuery, setGlobalQuery] = useState('');
+  const [searchingGlobal, setSearchingGlobal] = useState(false);
+  const [globalResults, setGlobalResults] = useState<{ table: TableDef; row: Record<string, any> }[]>([]);
+
+  // --- TAB 2: TODAS LAS TABLAS ---
+  const [selectedTableId, setSelectedTableId] = useState<string>('inmuebles');
+  const [tableFilter, setTableFilter] = useState('');
+  const [tableRows, setTableRows] = useState<Record<string, any>[]>([]);
+  const [loadingTable, setLoadingTable] = useState(false);
+  const [tablePage, setTablePage] = useState(0);
+
+  // --- EDITOR DE REGISTRO ACTIVO (compartido por Tab 1 y Tab 2) ---
+  const [editingRecord, setEditingRecord] = useState<{
+    table: TableDef;
+    original: Record<string, any>;
+    draft: Record<string, string>;
+  } | null>(null);
+  const [savingRecord, setSavingRecord] = useState(false);
+
+  // --- TAB 3: ORDEN DEL MENÚ ---
   const [draft, setDraft] = useState<SidebarMenuConfig>(EMPTY_MENU_CONFIG);
   const [newFolderName, setNewFolderName] = useState('');
   const [savingMenu, setSavingMenu] = useState(false);
-  const [statusMsg, setStatusMsg] = useState('');
 
-  // Estado Modo Dios: editor directo de sistema_config
-  const [sysConfigs, setSysConfigs] = useState<{ id: string; valor: any }[]>([]);
-  const [loadingSys, setLoadingSys] = useState(false);
-  const [selectedConfigId, setSelectedConfigId] = useState('');
-  const [selectedConfigVal, setSelectedConfigVal] = useState('');
-  const [savingSys, setSavingSys] = useState(false);
+  // --- TAB 4: HISTORIAL / DESHACER ---
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [undoingId, setUndoingId] = useState<string | null>(null);
+
+  const flashStatus = (msg: string) => {
+    setStatusMsg(msg);
+    setTimeout(() => setStatusMsg(''), 3500);
+  };
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
+      if (raw) setHistory(JSON.parse(raw));
+    } catch {}
+  }, []);
+
+  const pushHistory = (entry: Omit<HistoryEntry, 'id' | 'timestamp'>) => {
+    const full: HistoryEntry = {
+      ...entry,
+      id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toLocaleString('es-VE'),
+    };
+    setHistory((prev) => {
+      const next = [full, ...prev].slice(0, 60);
+      try {
+        localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (!isOpen) return;
     setPassword('');
     setAuthError('');
     setStatusMsg('');
+    if (initialSearch) {
+      setActiveTab('buscar');
+      setGlobalQuery(initialSearch);
+      setEditingRecord(null);
+    }
     const orderedHrefs = [
       ...(menuConfig.itemOrder || []).filter((h) => menuItems.some((m) => m.href === h)),
       ...menuItems.map((m) => m.href).filter((h) => !(menuConfig.itemOrder || []).includes(h)),
@@ -115,27 +297,72 @@ export default function DevModeModal({
       itemOrder: orderedHrefs,
       customLabels: { ...(menuConfig.customLabels || {}) },
     });
-  }, [isOpen, menuConfig, menuItems]);
+  }, [isOpen, initialSearch, menuConfig, menuItems]);
+
+  // Búsqueda global multi-tabla en tiempo real
+  useEffect(() => {
+    if (!isOpen || !isDevMode || activeTab !== 'buscar') return;
+    const q = globalQuery.trim();
+    if (q.length < 2) {
+      setGlobalResults([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setSearchingGlobal(true);
+      try {
+        const quickTables = SYSTEM_TABLES.filter((t) =>
+          ['inmuebles', 'facturas', 'pagos_reportados', 'servicios_especiales', 'convenios', 'trabajadores', 'certificados'].includes(t.id)
+        );
+        const promises = quickTables.map(async (t) => {
+          const orFilter = t.searchCols.map((c) => `${c}.ilike.%${q}%`).join(',');
+          const { data } = await supabase.from(t.id).select('*').or(orFilter).limit(10);
+          return ((data as Record<string, any>[]) || []).map((row) => ({ table: t, row }));
+        });
+        const settled = await Promise.allSettled(promises);
+        const merged: { table: TableDef; row: Record<string, any> }[] = [];
+        settled.forEach((s) => {
+          if (s.status === 'fulfilled') merged.push(...s.value);
+        });
+        setGlobalResults(merged);
+      } catch {
+        setGlobalResults([]);
+      } finally {
+        setSearchingGlobal(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [globalQuery, isOpen, isDevMode, activeTab]);
+
+  // Cargar filas de tabla seleccionada en Tab 2
+  const loadSelectedTable = useCallback(async () => {
+    if (!isOpen || !isDevMode || activeTab !== 'tablas') return;
+    const tDef = SYSTEM_TABLES.find((t) => t.id === selectedTableId);
+    if (!tDef) return;
+    setLoadingTable(true);
+    try {
+      const pageSize = 25;
+      const from = tablePage * pageSize;
+      const to = from + pageSize - 1;
+      let query = supabase.from(tDef.id).select('*').order(tDef.orderCol, { ascending: false }).range(from, to);
+      const q = tableFilter.trim();
+      if (q && tDef.searchCols.length > 0) {
+        const orFilter = tDef.searchCols.map((c) => `${c}.ilike.%${q}%`).join(',');
+        query = query.or(orFilter);
+      }
+      const { data, error } = await query;
+      if (error) throw error;
+      setTableRows((data as Record<string, any>[]) || []);
+    } catch {
+      setTableRows([]);
+    } finally {
+      setLoadingTable(false);
+    }
+  }, [isOpen, isDevMode, activeTab, selectedTableId, tableFilter, tablePage]);
 
   useEffect(() => {
-    if (!isOpen || !isDevMode || activeTab !== 'sistema') return;
-    const loadConfigs = async () => {
-      setLoadingSys(true);
-      try {
-        const { data } = await supabase.from('sistema_config').select('id, valor').order('id', { ascending: true });
-        const list = (data as { id: string; valor: any }[]) || [];
-        setSysConfigs(list);
-        if (list.length > 0 && !selectedConfigId) {
-          setSelectedConfigId(list[0].id);
-          setSelectedConfigVal(
-            typeof list[0].valor === 'string' ? list[0].valor : JSON.stringify(list[0].valor, null, 2)
-          );
-        }
-      } catch {}
-      setLoadingSys(false);
-    };
-    loadConfigs();
-  }, [isOpen, isDevMode, activeTab, selectedConfigId]);
+    const timer = setTimeout(loadSelectedTable, 220);
+    return () => clearTimeout(timer);
+  }, [loadSelectedTable]);
 
   if (!isOpen) return null;
 
@@ -153,9 +380,7 @@ export default function DevModeModal({
           .select('clave')
           .ilike('usuario', 'dzara')
           .maybeSingle();
-        if (data?.clave && String(data.clave) === pwd) {
-          valid = true;
-        }
+        if (data?.clave && String(data.clave) === pwd) valid = true;
       }
       if (valid) {
         onUnlock();
@@ -164,13 +389,156 @@ export default function DevModeModal({
         setAuthError('Clave incorrecta. Acceso denegado.');
       }
     } catch {
-      if (pwd === 'dzara') {
-        onUnlock();
-      } else {
-        setAuthError('Clave incorrecta.');
-      }
+      if (pwd === 'dzara') onUnlock();
+      else setAuthError('Clave incorrecta.');
     } finally {
       setCheckingAuth(false);
+    }
+  };
+
+  // --- Abrir editor de cualquier registro ---
+  const openRecordEditor = (table: TableDef, row: Record<string, any>) => {
+    const draftObj: Record<string, string> = {};
+    Object.entries(row).forEach(([k, v]) => {
+      if (v === null || v === undefined) draftObj[k] = '';
+      else if (typeof v === 'object') draftObj[k] = JSON.stringify(v, null, 2);
+      else draftObj[k] = String(v);
+    });
+    setEditingRecord({ table, original: row, draft: draftObj });
+  };
+
+  const handleSaveRecord = async () => {
+    if (!editingRecord) return;
+    const { table, original, draft: draftFields } = editingRecord;
+    const pkCol = original[table.pk] !== undefined ? table.pk : 'id';
+    const pkVal = original[pkCol];
+    if (pkVal === undefined || pkVal === null) {
+      alert('No se encontró clave primaria (id) para actualizar este registro.');
+      return;
+    }
+
+    const payload: Record<string, any> = {};
+    Object.entries(draftFields).forEach(([k, strVal]) => {
+      if (k === pkCol) return;
+      const origVal = original[k];
+      if (strVal === '' && (origVal === null || origVal === undefined)) return;
+
+      let parsed: any = strVal;
+      if (strVal === '') {
+        parsed = typeof origVal === 'number' ? null : '';
+      } else if (typeof origVal === 'number') {
+        const num = Number(strVal);
+        parsed = Number.isNaN(num) ? strVal : num;
+      } else if (typeof origVal === 'boolean') {
+        parsed = strVal.toLowerCase() === 'true';
+      } else if (origVal !== null && typeof origVal === 'object') {
+        try {
+          parsed = JSON.parse(strVal);
+        } catch {
+          parsed = strVal;
+        }
+      }
+      if (JSON.stringify(parsed) !== JSON.stringify(origVal)) {
+        payload[k] = parsed;
+      }
+    });
+
+    if (Object.keys(payload).length === 0) {
+      flashStatus('No hay cambios pendientes.');
+      return;
+    }
+
+    setSavingRecord(true);
+    try {
+      const { error } = await supabase.from(table.id).update(payload).eq(pkCol, pkVal);
+      if (error) throw error;
+
+      const updatedRow = { ...original, ...payload };
+      pushHistory({
+        table: table.id,
+        pkCol,
+        pkVal,
+        action: 'update',
+        before: original,
+        after: updatedRow,
+        label: String(original[table.titleCol] || pkVal),
+      });
+
+      setEditingRecord({ ...editingRecord, original: updatedRow });
+      setGlobalResults((prev) =>
+        prev.map((item) =>
+          item.table.id === table.id && item.row[pkCol] === pkVal ? { ...item, row: updatedRow } : item
+        )
+      );
+      setTableRows((prev) => prev.map((r) => (r[pkCol] === pkVal ? updatedRow : r)));
+      flashStatus(`Registro actualizado en ${table.id}.`);
+    } catch (err: any) {
+      alert('Error actualizando registro: ' + (err?.message || 'Error'));
+    } finally {
+      setSavingRecord(false);
+    }
+  };
+
+  const handleDeleteRecord = async () => {
+    if (!editingRecord) return;
+    const { table, original } = editingRecord;
+    const pkCol = original[table.pk] !== undefined ? table.pk : 'id';
+    const pkVal = original[pkCol];
+    if (!confirm(`⚠️ ¿Eliminar permanentemente el registro #${pkVal} de "${table.id}"? (Podrás deshacerlo desde Historial)`)) {
+      return;
+    }
+    setSavingRecord(true);
+    try {
+      const { error } = await supabase.from(table.id).delete().eq(pkCol, pkVal);
+      if (error) throw error;
+
+      pushHistory({
+        table: table.id,
+        pkCol,
+        pkVal,
+        action: 'delete',
+        before: original,
+        label: String(original[table.titleCol] || pkVal),
+      });
+
+      setGlobalResults((prev) => prev.filter((item) => !(item.table.id === table.id && item.row[pkCol] === pkVal)));
+      setTableRows((prev) => prev.filter((r) => r[pkCol] !== pkVal));
+      setEditingRecord(null);
+      flashStatus(`Registro eliminado de ${table.id}.`);
+    } catch (err: any) {
+      alert('Error eliminando registro: ' + (err?.message || 'Error'));
+    } finally {
+      setSavingRecord(false);
+    }
+  };
+
+  const handleUndoHistory = async (entry: HistoryEntry) => {
+    setUndoingId(entry.id);
+    try {
+      if (entry.action === 'update') {
+        const restorePayload = { ...entry.before };
+        delete restorePayload[entry.pkCol];
+        const { error } = await supabase
+          .from(entry.table)
+          .update(restorePayload)
+          .eq(entry.pkCol, entry.pkVal);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from(entry.table).insert([entry.before]);
+        if (error) throw error;
+      }
+      setHistory((prev) => {
+        const next = prev.filter((h) => h.id !== entry.id);
+        try {
+          localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      flashStatus(`Cambio revertido en ${entry.table} (#${entry.pkVal}).`);
+    } catch (err: any) {
+      alert('Error al deshacer cambio: ' + (err?.message || 'Error'));
+    } finally {
+      setUndoingId(null);
     }
   };
 
@@ -178,36 +546,11 @@ export default function DevModeModal({
   const addFolder = () => {
     const clean = newFolderName.trim();
     if (!clean) return;
-    const id = `carp_${Date.now()}`;
     setDraft((prev) => ({
       ...prev,
-      folders: [...prev.folders, { id, name: clean, defaultOpen: false }],
+      folders: [...prev.folders, { id: `carp_${Date.now()}`, name: clean, defaultOpen: false }],
     }));
     setNewFolderName('');
-  };
-
-  const renameFolder = (id: string, name: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      folders: prev.folders.map((f) => (f.id === id ? { ...f, name } : f)),
-    }));
-  };
-
-  const toggleFolderDefaultOpen = (id: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      folders: prev.folders.map((f) => (f.id === id ? { ...f, defaultOpen: !f.defaultOpen } : f)),
-    }));
-  };
-
-  const moveFolder = (idx: number, dir: -1 | 1) => {
-    setDraft((prev) => {
-      const target = idx + dir;
-      if (target < 0 || target >= prev.folders.length) return prev;
-      const next = [...prev.folders];
-      [next[idx], next[target]] = [next[target], next[idx]];
-      return { ...prev, folders: next };
-    });
   };
 
   const deleteFolder = (id: string) => {
@@ -216,22 +559,17 @@ export default function DevModeModal({
       Object.keys(nextMap).forEach((href) => {
         if (nextMap[href] === id) delete nextMap[href];
       });
-      return {
-        ...prev,
-        folders: prev.folders.filter((f) => f.id !== id),
-        itemFolder: nextMap,
-      };
+      return { ...prev, folders: prev.folders.filter((f) => f.id !== id), itemFolder: nextMap };
     });
   };
 
   const toggleHidden = (href: string) => {
-    setDraft((prev) => {
-      const exists = prev.hiddenHrefs.includes(href);
-      return {
-        ...prev,
-        hiddenHrefs: exists ? prev.hiddenHrefs.filter((h) => h !== href) : [...prev.hiddenHrefs, href],
-      };
-    });
+    setDraft((prev) => ({
+      ...prev,
+      hiddenHrefs: prev.hiddenHrefs.includes(href)
+        ? prev.hiddenHrefs.filter((h) => h !== href)
+        : [...prev.hiddenHrefs, href],
+    }));
   };
 
   const assignItemFolder = (href: string, folderId: string) => {
@@ -254,63 +592,27 @@ export default function DevModeModal({
     });
   };
 
-  const updateItemLabel = (href: string, label: string) => {
-    setDraft((prev) => {
-      const next = { ...(prev.customLabels || {}) };
-      if (!label.trim()) delete next[href];
-      else next[href] = label;
-      return { ...prev, customLabels: next };
-    });
-  };
-
   const handleSaveMenu = async () => {
     setSavingMenu(true);
-    setStatusMsg('');
     try {
       await onSaveMenuConfig(draft);
-      setStatusMsg('Menú y carpetas guardados globalmente.');
-      setTimeout(() => setStatusMsg(''), 3000);
+      flashStatus('Menú y carpetas guardados globalmente.');
     } catch (err: any) {
-      alert('Error guardando configuración del menú: ' + (err?.message || 'Error'));
+      alert('Error guardando menú: ' + (err?.message || 'Error'));
     } finally {
       setSavingMenu(false);
     }
   };
 
   const handleResetMenu = async () => {
-    if (!confirm('¿Restaurar el menú a su estructura original (sin carpetas ni ocultos)?')) return;
+    if (!confirm('¿Restaurar el menú original?')) return;
     setSavingMenu(true);
     try {
       await onSaveMenuConfig(EMPTY_MENU_CONFIG);
-      setDraft({
-        ...EMPTY_MENU_CONFIG,
-        itemOrder: menuItems.map((m) => m.href),
-      });
-      setStatusMsg('Menú restaurado al estado original.');
-      setTimeout(() => setStatusMsg(''), 3000);
+      setDraft({ ...EMPTY_MENU_CONFIG, itemOrder: menuItems.map((m) => m.href) });
+      flashStatus('Menú restaurado al estado original.');
     } finally {
       setSavingMenu(false);
-    }
-  };
-
-  const handleSaveSysConfig = async () => {
-    if (!selectedConfigId) return;
-    setSavingSys(true);
-    setStatusMsg('');
-    try {
-      const { error } = await supabase
-        .from('sistema_config')
-        .upsert({ id: selectedConfigId, valor: selectedConfigVal });
-      if (error) throw error;
-      setSysConfigs((prev) =>
-        prev.map((c) => (c.id === selectedConfigId ? { ...c, valor: selectedConfigVal } : c))
-      );
-      setStatusMsg(`Configuración "${selectedConfigId}" actualizada.`);
-      setTimeout(() => setStatusMsg(''), 3000);
-    } catch (err: any) {
-      alert('Error actualizando sistema_config: ' + (err?.message || 'Error'));
-    } finally {
-      setSavingSys(false);
     }
   };
 
@@ -352,9 +654,7 @@ export default function DevModeModal({
                   className="w-full pl-9 pr-3 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
-              {authError && (
-                <p className="mt-1.5 text-xs font-bold text-rose-400">{authError}</p>
-              )}
+              {authError && <p className="mt-1.5 text-xs font-bold text-rose-400">{authError}</p>}
             </div>
 
             <div className="flex items-center justify-end gap-2">
@@ -380,391 +680,528 @@ export default function DevModeModal({
     );
   }
 
-  // --- PANTALLA 2: CONSOLA MODO DESARROLLADOR / AJUSTAR MENÚ ---
-  const itemByHref = new Map(menuItems.map((m) => [m.href, m]));
+  const itemByHref = new globalThis.Map(menuItems.map((m) => [m.href, m]));
 
+  // --- PANTALLA 2: ⚡ MODO DIOS (estilo limpio igual al screenshot) ---
   return (
-    <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-[9999]">
-      <div className="bg-[#0b1120] border border-emerald-500/40 rounded-3xl w-full max-w-4xl max-h-[92vh] shadow-2xl overflow-hidden flex flex-col text-slate-200">
-        {/* Header */}
-        <div className="px-6 py-4 bg-gradient-to-r from-emerald-950 via-slate-900 to-slate-950 border-b border-emerald-500/30 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400">
-              <Terminal className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-black tracking-wider uppercase text-emerald-400">
-                  Modo Desarrollador
-                </h3>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black uppercase">
-                  Modo Dios Activo
-                </span>
-              </div>
-              <p className="text-xs text-slate-400">
-                Organiza el menú en carpetas, oculta opciones y edita configuraciones del sistema
-              </p>
-            </div>
+    <div data-dev-modal="1" className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 z-[9999]">
+      <div className="bg-white border border-slate-300 rounded-2xl w-full max-w-5xl h-[88vh] shadow-2xl overflow-hidden flex flex-col text-slate-800">
+        {/* Top Dark Bar (igual a la captura) */}
+        <div className="px-5 py-3 bg-[#151e2e] text-white flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 font-black text-base tracking-tight">
+              <Zap className="w-4 h-4 text-orange-400 fill-orange-400" /> Modo Dios
+            </span>
+            <span className="text-xs font-semibold text-amber-300">
+              Alt + clic en cualquier código/cédula de la pantalla para editarlo
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => {
-                onLock();
-                onClose();
-              }}
-              className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-bold inline-flex items-center gap-1.5"
-              title="Desactivar Modo Desarrollador"
+              onClick={() => window.location.reload()}
+              className="px-3 py-1.5 rounded-lg bg-slate-700/80 hover:bg-slate-600 text-white text-xs font-bold inline-flex items-center gap-1.5"
             >
-              <LogOut className="w-3.5 h-3.5" /> Salir Modo Dev
+              <RefreshCw className="w-3.5 h-3.5" /> Recargar página
             </button>
-            <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400">
-              <X className="w-5 h-5" />
+            <button
+              type="button"
+              onClick={() => { onLock(); onClose(); }}
+              className="px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/40 border border-rose-500/40 text-rose-300 text-xs font-bold inline-flex items-center gap-1"
+              title="Salir del Modo Desarrollador"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Salir DEV
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg bg-slate-700/70 hover:bg-slate-600 text-slate-200"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Tabs */}
-        <div className="px-6 pt-3 bg-slate-900/70 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('menu')}
-              className={`px-4 py-2 rounded-t-xl text-xs font-black uppercase tracking-wide inline-flex items-center gap-1.5 border-b-2 transition-colors ${
-                activeTab === 'menu'
-                  ? 'border-emerald-400 text-emerald-400 bg-emerald-500/10'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Settings2 className="w-4 h-4" /> Ajustar Menú y Carpetas
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('sistema')}
-              className={`px-4 py-2 rounded-t-xl text-xs font-black uppercase tracking-wide inline-flex items-center gap-1.5 border-b-2 transition-colors ${
-                activeTab === 'sistema'
-                  ? 'border-emerald-400 text-emerald-400 bg-emerald-500/10'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Database className="w-4 h-4" /> Modo Dios (Configuración Sistema)
-            </button>
+        {/* 4 Tabs */}
+        <div className="px-4 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-1 overflow-x-auto">
+            {[
+              { id: 'buscar', label: 'Buscar y editar', icon: Search },
+              { id: 'tablas', label: 'Todas las tablas', icon: Database },
+              { id: 'menu', label: 'Orden del menú', icon: Menu },
+              { id: 'historial', label: `Historial / deshacer (${history.length})`, icon: History },
+            ].map((t) => {
+              const Icon = t.icon;
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(t.id as any);
+                    setEditingRecord(null);
+                  }}
+                  className={`px-3.5 py-3 text-xs font-bold inline-flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap ${
+                    active
+                      ? 'border-orange-500 text-orange-600'
+                      : 'border-transparent text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {t.label}
+                </button>
+              );
+            })}
           </div>
 
           {statusMsg && (
-            <div className="text-xs font-bold text-emerald-400 inline-flex items-center gap-1 pb-2">
-              <CheckCircle2 className="w-4 h-4" /> {statusMsg}
-            </div>
+            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full inline-flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5" /> {statusMsg}
+            </span>
           )}
         </div>
 
         {/* Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto flex-1 space-y-5">
-          {activeTab === 'menu' ? (
-            <>
-              {/* SECCIÓN CARPETAS */}
-              <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="p-5 overflow-y-auto flex-1 bg-slate-50/40">
+          {/* EDITOR DE REGISTRO FULL (si seleccionaste una fila en Buscar o Todas las tablas) */}
+          {editingRecord ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingRecord(null)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" /> Volver
+                  </button>
                   <div>
-                    <h4 className="text-xs font-black uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
-                      <Folder className="w-4 h-4" /> Carpetas del Menú ({draft.folders.length})
-                    </h4>
-                    <p className="text-[11px] text-slate-400">
-                      Crea carpetas para agrupar módulos del menú lateral de forma ordenada
-                    </p>
+                    <span className="px-2 py-0.5 rounded bg-orange-100 text-orange-800 text-[10px] font-black uppercase mr-2">
+                      {editingRecord.table.id}
+                    </span>
+                    <span className="text-sm font-black text-slate-800">
+                      Editando registro #{String(editingRecord.original[editingRecord.table.pk] ?? '')}
+                    </span>
                   </div>
                 </div>
 
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={savingRecord}
+                    onClick={handleDeleteRecord}
+                    className="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Eliminar registro
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingRecord}
+                    onClick={handleSaveRecord}
+                    className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {savingRecord ? 'Guardando...' : 'Guardar cambios'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {Object.entries(editingRecord.draft).map(([col, val]) => {
+                  const isPk = col === editingRecord.table.pk;
+                  const isLong = val.length > 70 || val.includes('\n') || col === 'valor' || col === 'detalles' || col === 'detalle_cuotas';
+                  return (
+                    <div key={col} className={isLong ? 'md:col-span-2' : ''}>
+                      <label className="block text-[11px] font-mono font-bold text-slate-600 mb-1">
+                        {col} {isPk && <span className="text-[10px] text-orange-600">(PK)</span>}
+                      </label>
+                      {isLong ? (
+                        <textarea
+                          rows={col === 'valor' ? 10 : 3}
+                          disabled={isPk}
+                          value={val}
+                          onChange={(e) =>
+                            setEditingRecord((prev) =>
+                              prev ? { ...prev, draft: { ...prev.draft, [col]: e.target.value } } : prev
+                            )
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white font-mono text-xs text-slate-800 focus:outline-none focus:border-orange-500 disabled:bg-slate-100"
+                        />
+                      ) : (
+                        <input
+                          type="text"
+                          disabled={isPk}
+                          value={val}
+                          onChange={(e) =>
+                            setEditingRecord((prev) =>
+                              prev ? { ...prev, draft: { ...prev.draft, [col]: e.target.value } } : prev
+                            )
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:border-orange-500 disabled:bg-slate-100 disabled:text-slate-500"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : activeTab === 'buscar' ? (
+            /* TAB 1: BUSCAR Y EDITAR */
+            <div className="space-y-4">
+              <div>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={globalQuery}
+                    onChange={(e) => setGlobalQuery(e.target.value)}
+                    placeholder="Código, cédula/RIF, referencia o nombre (contribuyentes, condominios, recibos, pagos, usuarios)..."
+                    autoFocus
+                    className="w-full px-4 py-3 bg-white border-2 border-slate-800 rounded-xl text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-orange-500"
+                  />
+                  {searchingGlobal && (
+                    <Loader2 className="w-4 h-4 animate-spin text-orange-500 absolute right-4 top-1/2 -translate-y-1/2" />
+                  )}
+                </div>
+                <p className="mt-2 text-xs text-slate-500">
+                  💡 Ayuda: también puede mantener <strong>Alt</strong> y hacer clic sobre cualquier dato en la pantalla. Para otras tablas (configuraciones, auditoría, pre-registros...) use <strong>&ldquo;Todas las tablas&rdquo;</strong>.
+                </p>
+              </div>
+
+              <div className="border-t border-slate-300 pt-3">
+                {globalQuery.trim().length < 2 ? (
+                  <p className="text-xs text-slate-400 text-center py-10">
+                    Escribe al menos 2 caracteres para buscar en todo el sistema...
+                  </p>
+                ) : globalResults.length === 0 && !searchingGlobal ? (
+                  <p className="text-xs text-slate-500 text-center py-10">
+                    No se encontraron registros para &ldquo;{globalQuery}&rdquo;.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-bold text-slate-500">
+                      {globalResults.length} resultado(s) encontrados — haz clic en cualquiera para editarlo
+                    </div>
+                    {globalResults.map((res, idx) => (
+                      <button
+                        key={`${res.table.id}_${res.row[res.table.pk]}_${idx}`}
+                        type="button"
+                        onClick={() => openRecordEditor(res.table, res.row)}
+                        className="w-full text-left p-3 rounded-xl bg-white border border-slate-200 hover:border-orange-400 hover:bg-orange-50/30 transition-all flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded bg-slate-800 text-white text-[10px] font-black uppercase">
+                              {res.table.id}
+                            </span>
+                            <span className="text-xs font-extrabold text-slate-900 truncate">
+                              {String(res.row[res.table.titleCol] || `#${res.row[res.table.pk]}`)}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                            {res.table.subCols.map((sc) =>
+                              res.row[sc] !== undefined && res.row[sc] !== null && res.row[sc] !== '' ? (
+                                <span key={sc}>
+                                  <strong className="text-slate-600">{sc}:</strong> {String(res.row[sc])}
+                                </span>
+                              ) : null
+                            )}
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-lg bg-orange-100 text-orange-700 text-[11px] font-bold inline-flex items-center gap-1 shrink-0">
+                          <Edit3 className="w-3 h-3" /> Editar
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : activeTab === 'tablas' ? (
+            /* TAB 2: TODAS LAS TABLAS */
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 h-full">
+              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
+                <div className="px-3 py-2 bg-slate-100 border-b border-slate-200 text-[11px] font-black uppercase text-slate-600">
+                  Tablas del Sistema ({SYSTEM_TABLES.length})
+                </div>
+                <div className="divide-y divide-slate-100 overflow-y-auto">
+                  {SYSTEM_TABLES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTableId(t.id);
+                        setTablePage(0);
+                        setTableFilter('');
+                      }}
+                      className={`w-full text-left px-3 py-2.5 text-xs transition-colors ${
+                        selectedTableId === t.id
+                          ? 'bg-orange-50 text-orange-700 font-black border-l-4 border-orange-500'
+                          : 'text-slate-700 hover:bg-slate-50 font-medium'
+                      }`}
+                    >
+                      <div>{t.label}</div>
+                      <div className="text-[10px] font-mono text-slate-400">{t.id}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="md:col-span-3 flex flex-col gap-3 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 min-w-[200px]">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={tableFilter}
+                      onChange={(e) => { setTableFilter(e.target.value); setTablePage(0); }}
+                      placeholder={`Buscar en ${selectedTableId}...`}
+                      className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-xl text-xs focus:outline-none focus:border-orange-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadSelectedTable}
+                    className="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${loadingTable ? 'animate-spin' : ''}`} /> Refrescar
+                  </button>
+                </div>
+
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden flex-1 flex flex-col">
+                  {loadingTable ? (
+                    <div className="py-12 flex items-center justify-center text-slate-400 gap-2 text-xs">
+                      <Loader2 className="w-5 h-5 animate-spin text-orange-500" /> Cargando {selectedTableId}...
+                    </div>
+                  ) : tableRows.length === 0 ? (
+                    <div className="py-12 text-center text-xs text-slate-400">
+                      Sin registros para mostrar en {selectedTableId}.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-slate-100 overflow-y-auto">
+                      {tableRows.map((row, idx) => {
+                        const tDef = SYSTEM_TABLES.find((t) => t.id === selectedTableId)!;
+                        return (
+                          <button
+                            key={String(row[tDef.pk] ?? idx)}
+                            type="button"
+                            onClick={() => openRecordEditor(tDef, row)}
+                            className="w-full text-left px-4 py-2.5 hover:bg-orange-50/40 flex items-center justify-between gap-3 transition-colors"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-900 truncate">
+                                <span className="font-mono text-slate-400 mr-1.5">#{String(row[tDef.pk] ?? '')}</span>
+                                {String(row[tDef.titleCol] || '—')}
+                              </div>
+                              <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                                {tDef.subCols
+                                  .map((sc) => (row[sc] !== undefined && row[sc] !== null ? `${sc}: ${row[sc]}` : null))
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </div>
+                            </div>
+                            <span className="text-[11px] font-bold text-orange-600 shrink-0">Editar →</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="px-3 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs">
+                    <span className="text-slate-500">Página {tablePage + 1} ({tableRows.length} filas)</span>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        disabled={tablePage === 0}
+                        onClick={() => setTablePage((p) => Math.max(0, p - 1))}
+                        className="px-2.5 py-1 rounded border border-slate-300 bg-white disabled:opacity-40 font-bold"
+                      >
+                        Anterior
+                      </button>
+                      <button
+                        type="button"
+                        disabled={tableRows.length < 25}
+                        onClick={() => setTablePage((p) => p + 1)}
+                        className="px-2.5 py-1 rounded border border-slate-300 bg-white disabled:opacity-40 font-bold"
+                      >
+                        Siguiente
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : activeTab === 'menu' ? (
+            /* TAB 3: ORDEN DEL MENÚ */
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-black text-emerald-900">
+                    Editor visual con Arrastrar y Soltar en el menú lateral
+                  </div>
+                  <p className="text-[11px] text-emerald-700">
+                    Arrastra opciones sobre otras para crear carpetas desplegables directamente en la barra izquierda.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onResetSeenNotifs();
+                      flashStatus('Burbujas de notificación reiniciadas.');
+                    }}
+                    className="px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <BellOff className="w-3.5 h-3.5" /> Reiniciar burbujas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onStartInlineMenuEdit();
+                    }}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5"
+                  >
+                    <Settings2 className="w-3.5 h-3.5" /> Abrir Editor en Menú Lateral
+                  </button>
+                </div>
+              </div>
+
+              {/* Carpetas rápidas */}
+              <div className="p-4 rounded-xl bg-white border border-slate-200 space-y-3">
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={newFolderName}
                     onChange={(e) => setNewFolderName(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        addFolder();
-                      }
-                    }}
-                    placeholder="Nombre de la nueva carpeta (ej: Recaudación y Caja, Censo y Campo...)"
-                    className="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addFolder(); } }}
+                    placeholder="Crear nueva carpeta (ej: Administrativo, Contribuyentes...)"
+                    className="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-orange-500"
                   />
                   <button
                     type="button"
                     onClick={addFolder}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black inline-flex items-center gap-1.5 shrink-0"
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5"
                   >
-                    <FolderPlus className="w-4 h-4" /> Crear Carpeta
+                    <FolderPlus className="w-4 h-4" /> Crear
                   </button>
                 </div>
 
                 {draft.folders.length > 0 && (
-                  <div className="space-y-1.5">
-                    {draft.folders.map((f, idx) => (
-                      <div
+                  <div className="flex flex-wrap gap-2">
+                    {draft.folders.map((f) => (
+                      <span
                         key={f.id}
-                        className="flex flex-wrap items-center gap-2 p-2 rounded-xl bg-slate-950/90 border border-slate-800"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-xs font-bold text-slate-700"
                       >
-                        <Folder className="w-4 h-4 text-[#c8e64c] shrink-0 ml-1" />
-                        <input
-                          type="text"
-                          value={f.name}
-                          onChange={(e) => renameFolder(f.id, e.target.value)}
-                          className="flex-1 min-w-[160px] bg-transparent border border-transparent focus:border-slate-700 rounded-lg px-2 py-1 text-xs font-bold text-white focus:outline-none"
-                        />
-                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer select-none px-2">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(f.defaultOpen)}
-                            onChange={() => toggleFolderDefaultOpen(f.id)}
-                            className="rounded accent-emerald-500"
-                          />
-                          Abierta por defecto
-                        </label>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => moveFolder(idx, -1)}
-                            disabled={idx === 0}
-                            className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300"
-                            title="Subir carpeta"
-                          >
-                            <ChevronUp className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => moveFolder(idx, 1)}
-                            disabled={idx === draft.folders.length - 1}
-                            className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300"
-                            title="Bajar carpeta"
-                          >
-                            <ChevronDown className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => deleteFolder(f.id)}
-                            className="p-1 rounded bg-rose-500/15 hover:bg-rose-500/30 text-rose-400"
-                            title="Eliminar carpeta (los ítems vuelven a la raíz)"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
+                        <Folder className="w-3.5 h-3.5 text-emerald-600" /> {f.name}
+                        <button type="button" onClick={() => deleteFolder(f.id)} className="text-rose-500 hover:text-rose-700">
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
                     ))}
                   </div>
                 )}
-              </div>
 
-              {/* SECCIÓN OPCIONES DEL MENÚ */}
-              <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h4 className="text-xs font-black uppercase tracking-wider text-emerald-400">
-                      Opciones del Menú ({draft.itemOrder.length}) — {draft.hiddenHrefs.length} ocultas
-                    </h4>
-                    <p className="text-[11px] text-slate-400">
-                      Asigna cada opción a una carpeta, cambia su orden, renómbrala u ocúltala del menú
-                    </p>
-                  </div>
-                </div>
-
-                <div className="max-h-80 overflow-y-auto divide-y divide-slate-800/80 border border-slate-800 rounded-xl bg-slate-950/70">
+                <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
                   {draft.itemOrder.map((href, idx) => {
                     const item = itemByHref.get(href);
                     if (!item) return null;
                     const isHidden = draft.hiddenHrefs.includes(href);
-                    const assignedFolder = draft.itemFolder[href] || '';
-                    const customLabel = draft.customLabels?.[href] ?? '';
-
                     return (
-                      <div
-                        key={href}
-                        className={`px-3 py-2 flex flex-wrap items-center gap-2 text-xs transition-colors ${
-                          isHidden ? 'opacity-50 bg-rose-950/20' : 'hover:bg-slate-900/60'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => moveItemOrder(href, -1)}
-                            disabled={idx === 0}
-                            className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300"
-                          >
-                            <ChevronUp className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => moveItemOrder(href, 1)}
-                            disabled={idx === draft.itemOrder.length - 1}
-                            className="p-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-slate-300"
-                          >
-                            <ChevronDown className="w-3 h-3" />
-                          </button>
-                        </div>
-
-                        <div className="flex-1 min-w-[160px]">
-                          <input
-                            type="text"
-                            value={customLabel}
-                            onChange={(e) => updateItemLabel(href, e.target.value)}
-                            placeholder={item.name}
-                            className="w-full bg-transparent border border-transparent hover:border-slate-800 focus:border-emerald-500 rounded-lg px-2 py-1 text-xs font-bold text-slate-100 placeholder:text-slate-200 focus:outline-none"
-                            title={`Ruta: ${href} (escribe para renombrar)`}
-                          />
-                          <div className="text-[10px] font-mono text-slate-500 px-2 truncate">{href}</div>
-                        </div>
-
+                      <div key={href} className={`px-3 py-2 flex items-center gap-2 text-xs ${isHidden ? 'opacity-50 bg-rose-50/40' : ''}`}>
+                        <button type="button" onClick={() => moveItemOrder(href, -1)} disabled={idx === 0} className="p-1 text-slate-400 hover:text-slate-800 disabled:opacity-25">
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button type="button" onClick={() => moveItemOrder(href, 1)} disabled={idx === draft.itemOrder.length - 1} className="p-1 text-slate-400 hover:text-slate-800 disabled:opacity-25">
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        </button>
+                        <span className={`flex-1 font-bold truncate ${isHidden ? 'line-through' : ''}`}>
+                          {draft.customLabels?.[href] || item.name}
+                        </span>
                         <select
-                          value={assignedFolder}
+                          value={draft.itemFolder[href] || ''}
                           onChange={(e) => assignItemFolder(href, e.target.value)}
-                          className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] font-bold text-slate-200 focus:outline-none focus:border-emerald-500"
+                          className="border border-slate-300 rounded-lg px-2 py-1 text-[11px] font-semibold"
                         >
-                          <option value="">Sin carpeta (Raíz)</option>
+                          <option value="">Sin carpeta</option>
                           {draft.folders.map((f) => (
-                            <option key={f.id} value={f.id}>
-                              📁 {f.name}
-                            </option>
+                            <option key={f.id} value={f.id}>📁 {f.name}</option>
                           ))}
                         </select>
-
                         <button
                           type="button"
                           onClick={() => toggleHidden(href)}
-                          className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 border shrink-0 ${
-                            isHidden
-                              ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-rose-500/30'
-                              : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 ${
+                            isHidden ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
                           }`}
-                          title={isHidden ? 'Mostrar en menú' : 'Ocultar del menú'}
                         >
-                          {isHidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          {isHidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                           {isHidden ? 'Oculto' : 'Visible'}
                         </button>
                       </div>
                     );
                   })}
                 </div>
+
+                <div className="flex items-center justify-between pt-2">
+                  <button
+                    type="button"
+                    onClick={handleResetMenu}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" /> Restaurar original
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingMenu}
+                    onClick={handleSaveMenu}
+                    className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5"
+                  >
+                    <Save className="w-3.5 h-3.5" /> {savingMenu ? 'Guardando...' : 'Guardar menú'}
+                  </button>
+                </div>
               </div>
-            </>
+            </div>
           ) : (
-            /* TAB 2: MODO DIOS (SISTEMA Y CONFIGURACIONES) */
-            <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-emerald-950/30 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <ShieldCheck className="w-6 h-6 text-emerald-400 shrink-0" />
-                  <div>
-                    <div className="text-xs font-black uppercase text-emerald-300">
-                      Privilegios Modo Dios Activos
-                    </div>
-                    <p className="text-[11px] text-slate-400">
-                      Tienes acceso total a todos los módulos del menú (incluso los ocultos) y edición directa de parámetros en <code>sistema_config</code>.
-                    </p>
-                  </div>
+            /* TAB 4: HISTORIAL / DESHACER */
+            <div className="space-y-3">
+              {history.length === 0 ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  Aún no has realizado cambios en Modo Dios. Cada edición o eliminación quedará registrada aquí con opción de deshacer.
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onResetSeenNotifs();
-                    setStatusMsg('Burbujas de notificación reiniciadas.');
-                    setTimeout(() => setStatusMsg(''), 2500);
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 inline-flex items-center gap-1.5"
-                >
-                  <BellOff className="w-3.5 h-3.5" /> Reiniciar burbujas vistas
-                </button>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-black uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
-                    <Database className="w-4 h-4" /> Editor Directo de sistema_config
-                  </h4>
-                  {loadingSys && <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />}
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div className="border border-slate-800 rounded-xl bg-slate-950 max-h-72 overflow-y-auto divide-y divide-slate-800/70">
-                    {sysConfigs.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedConfigId(c.id);
-                          setSelectedConfigVal(
-                            typeof c.valor === 'string' ? c.valor : JSON.stringify(c.valor, null, 2)
-                          );
-                        }}
-                        className={`w-full text-left px-3 py-2 text-xs font-mono truncate transition-colors ${
-                          selectedConfigId === c.id
-                            ? 'bg-emerald-500/20 text-emerald-300 font-bold'
-                            : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'
-                        }`}
-                      >
-                        {c.id}
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="md:col-span-2 flex flex-col gap-2">
-                    <div className="text-[11px] font-mono text-slate-400">
-                      Clave seleccionada: <span className="text-emerald-400 font-bold">{selectedConfigId || '—'}</span>
+              ) : (
+                history.map((h) => (
+                  <div
+                    key={h.id}
+                    className="p-3.5 rounded-xl bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                          h.action === 'delete' ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-blue-700'
+                        }`}>
+                          {h.action === 'delete' ? 'Eliminado' : 'Editado'}
+                        </span>
+                        <span className="font-mono text-xs font-bold text-slate-800">{h.table}</span>
+                        <span className="text-xs text-slate-600">#{String(h.pkVal)} — {h.label}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">{h.timestamp}</div>
                     </div>
-                    <textarea
-                      rows={11}
-                      value={selectedConfigVal}
-                      onChange={(e) => setSelectedConfigVal(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs font-mono text-emerald-200 focus:outline-none focus:border-emerald-500"
-                    />
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        disabled={savingSys || !selectedConfigId}
-                        onClick={handleSaveSysConfig}
-                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black inline-flex items-center gap-1.5"
-                      >
-                        <Save className="w-4 h-4" />
-                        {savingSys ? 'Guardando...' : 'Guardar en sistema_config'}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      disabled={undoingId === h.id}
+                      onClick={() => handleUndoHistory(h)}
+                      className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-black inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                      {undoingId === h.id ? 'Revirtiendo...' : 'Deshacer'}
+                    </button>
                   </div>
-                </div>
-              </div>
+                ))
+              )}
             </div>
           )}
         </div>
-
-        {/* Footer (visible en tab menú) */}
-        {activeTab === 'menu' && (
-          <div className="px-6 py-3.5 bg-slate-900/90 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={savingMenu}
-              onClick={handleResetMenu}
-              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold inline-flex items-center gap-1.5"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Restaurar Menú Original
-            </button>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold"
-              >
-                Cerrar
-              </button>
-              <button
-                type="button"
-                disabled={savingMenu}
-                onClick={handleSaveMenu}
-                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm"
-              >
-                <Save className="w-4 h-4" />
-                {savingMenu ? 'Guardando...' : 'Guardar Cambios del Menú'}
-              </button>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
