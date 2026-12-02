@@ -252,16 +252,35 @@ export default function CallCenterOperadorPage() {
         return all;
       };
 
-      const [cfgRes, callsAll, facsPend, inmsAll, pagosMes, trabRes] = await Promise.all([
+      const [cfgRes, callsAll, facsPend, inmsAll, pagosMes, trabRes, bcvCfgRes, ajustesRes] = await Promise.all([
         supabase.from('sistema_config').select('valor').eq('id', 'call_center_config').maybeSingle(),
         supabase.from('servicios_especiales').select('*').ilike('referencia', 'CALL-%').order('created_at', { ascending: false }).limit(1000),
         fetchAll('facturas', 'referencia, identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado'])),
-        fetchAll('inmuebles', 'identidad, contribuyente, telefono, correo_electronico, direccion, sector, clasificacion, actividad_principal, cod_cont, inmueble, mmv_mes, saldo_favor_bs'),
+        fetchAll('inmuebles', 'identidad, contribuyente, telefono, correo_electronico, direccion, sector, clasificacion, actividad_principal, cod_cont, inmueble, mmv_mes, cant_inmuebles, saldo_favor_bs, estado'),
         fetchAll('pagos_reportados', 'id, identidad, monto, estado, created_at, detalles', (q) =>
           q.in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado']).gte('created_at', `${monthPrefix}-01T00:00:00`)
         ),
         supabase.from('trabajadores').select('usuario, permisos').ilike('usuario', op.usuario).maybeSingle(),
+        supabase.from('sistema_config').select('valor').eq('id', 'tasa_bcv_semanal').maybeSingle(),
+        supabase.from('sistema_config').select('valor').eq('id', 'facturas_ajustes').maybeSingle(),
       ]);
+
+      // Obtener tasa BCV vigente (misma tasa que usa Estado de Cuenta y Caja)
+      let tasaBcvActual = parseFloat(String(bcvCfgRes.data?.valor || '0')) || 0;
+      try {
+        const bcvResp = await fetch('/api/bcv');
+        if (bcvResp.ok) {
+          const bcvJson = await bcvResp.json();
+          if (bcvJson?.tcmmv && Number(bcvJson.tcmmv) > 0) tasaBcvActual = Number(bcvJson.tcmmv);
+        }
+      } catch { }
+
+      let facturasAjustes: Record<string, any> = {};
+      if (ajustesRes.data?.valor) {
+        try {
+          facturasAjustes = typeof ajustesRes.data.valor === 'string' ? JSON.parse(ajustesRes.data.valor) : ajustesRes.data.valor;
+        } catch { }
+      }
 
       // Parsear metas y asignaciones (conectado con las metas asignadas por el supervisor en Call Center y fallback a Trabajadores)
       let metas: Record<string, { llamadasDiarias: number; cobranzaBs: number }> = {};
@@ -291,26 +310,63 @@ export default function CallCenterOperadorPage() {
 
       // Mapa completo de datos de inmuebles por identidad
       const inmInfoMap: Record<string, any> = {};
+      const inmsById: Record<string, any[]> = {};
       inmsAll.forEach((i: any) => {
+        if (i.estado === 'Eliminado') return;
         const k = (i.identidad || '').trim().toUpperCase();
         if (!k) return;
+        if (!inmsById[k]) inmsById[k] = [];
+        inmsById[k].push(i);
+        const cant = parseFloat(i.cant_inmuebles || '1') || 1;
+        const mmvUnit = parseFloat(i.mmv_mes || '0') || 0;
+        const mmvEff = mmvUnit > 0 ? cant * mmvUnit : 0;
         if (!inmInfoMap[k]) {
-          inmInfoMap[k] = { ...i, _mmvTotal: parseFloat(i.mmv_mes || '0') || 0, _saldoTotal: parseFloat(i.saldo_favor_bs || '0') || 0 };
+          inmInfoMap[k] = { ...i, _mmvTotal: mmvEff, _saldoTotal: parseFloat(i.saldo_favor_bs || '0') || 0 };
         } else {
-          inmInfoMap[k]._mmvTotal += parseFloat(i.mmv_mes || '0') || 0;
+          inmInfoMap[k]._mmvTotal += mmvEff;
           inmInfoMap[k]._saldoTotal += parseFloat(i.saldo_favor_bs || '0') || 0;
           if (!inmInfoMap[k].telefono && i.telefono) inmInfoMap[k].telefono = i.telefono;
           if (!inmInfoMap[k].correo_electronico && i.correo_electronico) inmInfoMap[k].correo_electronico = i.correo_electronico;
         }
       });
 
-      // Armar lista de morosos asignados a este operador con TODOS los datos del contribuyente
+      // Armar lista de morosos asignados a este operador con TODOS los datos del contribuyente (monto actualizado a tasa BCV vigente)
       const morMap: Record<string, MorosoItem> = {};
       facsPend.forEach((f: any) => {
         const k = (f.identidad || '').trim().toUpperCase();
         if (!k || !misIdsSet.has(k)) return;
-        const m = parseFloat(String(f.monto || '0').replace(/[^0-9.]/g, '')) || 0;
         const info = inmInfoMap[k] || {};
+        const userInms = inmsById[k] || [];
+
+        let m = parseFloat(String(f.monto || '0').replace(/[^0-9.]/g, '')) || 0;
+        const ajuste = facturasAjustes[f.referencia];
+        if (ajuste) {
+          if (ajuste.mmv_mes && ajuste.mmv_mes > 0 && tasaBcvActual > 0) {
+            m = parseFloat((ajuste.mmv_mes * tasaBcvActual).toFixed(2));
+          } else if (ajuste.monto) {
+            m = parseFloat(ajuste.monto) || m;
+          }
+        } else if (String(f.referencia || '').startsWith('CM-') && f.estado !== 'Abonado' && tasaBcvActual > 0 && userInms.length > 0) {
+          let targetInms = userInms.filter((inm: any) => {
+            const inmName = (inm.inmueble || '').toLowerCase();
+            const isGeneric = inmName.startsWith('inmueble') || inmName.startsWith('local');
+            return !isGeneric && (
+              (inm.inmueble && String(f.referencia || '').includes(inm.inmueble)) ||
+              (inm.cod_cont && String(f.referencia || '').includes(inm.cod_cont))
+            );
+          });
+          if (targetInms.length === 0) targetInms = userInms;
+          let monthlyMMV = 0;
+          targetInms.forEach((inm: any) => {
+            const cant = parseFloat(inm.cant_inmuebles || '1') || 1;
+            const mmv = parseFloat(inm.mmv_mes || '0') || 0;
+            if (mmv > 0) monthlyMMV += cant * mmv;
+          });
+          if (monthlyMMV > 0) {
+            m = parseFloat((monthlyMMV * tasaBcvActual).toFixed(2));
+          }
+        }
+
         if (!morMap[k]) {
           morMap[k] = {
             identidad: (f.identidad || '').trim(),
@@ -341,6 +397,12 @@ export default function CallCenterOperadorPage() {
         });
         if (f.emision && (!morMap[k].mesMasAntiguo || f.emision < morMap[k].mesMasAntiguo)) {
           morMap[k].mesMasAntiguo = f.emision;
+        }
+      });
+      // Descontar saldo a favor igual que el Estado de Cuenta PDF
+      Object.values(morMap).forEach((mor) => {
+        if ((mor.saldo_favor_bs || 0) > 0) {
+          mor.deudaTotal = Math.max(0, parseFloat((mor.deudaTotal - (mor.saldo_favor_bs || 0)).toFixed(2)));
         }
       });
       setMisMorosos(Object.values(morMap).sort((a, b) => b.deudaTotal - a.deudaTotal));
