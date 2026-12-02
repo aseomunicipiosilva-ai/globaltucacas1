@@ -15,11 +15,31 @@ import {
   Save,
   ChevronLeft,
   ChevronRight,
-  Edit3
+  Edit3,
+  FileText,
+  Copy,
+  Check,
+  Plus,
+  Trash2,
+  Search,
+  Clock,
+  MapPin
 } from 'lucide-react';
+import jsPDF from 'jspdf';
+import { logos } from '@/lib/logosBase64';
 import { supabase } from '@/lib/supabase';
 
 type TipoActividadJornada = '' | 'OFICINA' | 'VISITAS' | 'CENSO' | 'TAQUILLA MÓVIL';
+
+interface ReporteJornada {
+  horario: string;
+  zonaEjecutada: string;
+  equipoParticipante: string;
+  isma: string;
+  resumen: string;
+  usuariosVisitados: string[];
+  observacionesCierre: string;
+}
 
 interface DiaJornada {
   fecha: string; // YYYY-MM-DD
@@ -29,6 +49,7 @@ interface DiaJornada {
   analistas: string[]; // lista de nombres/usuarios asignados
   metaComercios?: number;
   notas?: string;
+  reporte?: ReporteJornada;
 }
 
 const TIPOS_ACTIVIDAD: { id: Exclude<TipoActividadJornada, ''>; label: string; badgeCls: string }[] = [
@@ -103,6 +124,225 @@ const toIso = (d: Date) =>
 const fmtDDMM = (iso: string) => {
   const parts = iso.split('-');
   return parts.length === 3 ? `${parts[2]}/${parts[1]}` : iso;
+};
+
+const DIAS_SEMANA_ES = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+const MESES_TITULO_ES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+];
+
+const fmtFechaLargaEs = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return iso;
+  const dt = new Date(y, m - 1, d);
+  const diaNom = DIAS_SEMANA_ES[dt.getDay()] || '';
+  const mesNom = MESES_TITULO_ES[m - 1] || '';
+  return `${diaNom} ${String(d).padStart(2, '0')} de ${mesNom} de ${y}`;
+};
+
+const formatearListaNombres = (nombres: string[]) => {
+  const clean = nombres.map((n) => n.trim()).filter(Boolean);
+  if (clean.length === 0) return '';
+  if (clean.length === 1) return clean[0];
+  return `${clean.slice(0, -1).join(', ')} y ${clean[clean.length - 1]}`;
+};
+
+const construirTextoReporte = (fecha: string, rep: ReporteJornada) => {
+  const lineas: string[] = [];
+  lineas.push(`Reporte de Jornada ${fmtFechaLargaEs(fecha)}`);
+  lineas.push('');
+  if (rep.horario.trim()) lineas.push(`Hora de inicio: ${rep.horario.trim()}`);
+  if (rep.zonaEjecutada.trim()) lineas.push(`Zona ejecutada: ${rep.zonaEjecutada.trim()}`);
+  if (rep.equipoParticipante.trim()) lineas.push(`Equipo Participante: ${rep.equipoParticipante.trim()}`);
+  if (rep.isma.trim()) lineas.push(`Isma: ${rep.isma.trim()}`);
+  if (rep.resumen.trim()) {
+    lineas.push(rep.resumen.trim());
+  }
+  const visitados = (rep.usuariosVisitados || []).map((u) => u.trim()).filter(Boolean);
+  if (visitados.length > 0) {
+    lineas.push(`Durante el recorrido se visitaron un total de (${visitados.length}) usuarios:`);
+    lineas.push('');
+    visitados.forEach((u) => {
+      lineas.push(`-${u}`);
+    });
+  }
+  if (rep.observacionesCierre.trim()) {
+    lineas.push('');
+    lineas.push(rep.observacionesCierre.trim());
+  }
+  return lineas.join('\n');
+};
+
+const descargarReportePDF = (fecha: string, rep: ReporteJornada) => {
+  const doc = new jsPDF({ unit: 'mm', format: 'letter' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const marginX = 16;
+  const contentW = pageW - marginX * 2;
+  let y = 14;
+
+  const checkPage = (needed = 12) => {
+    if (y + needed > pageH - 18) {
+      doc.addPage();
+      y = 18;
+    }
+  };
+
+  // Encabezado oficial verde + logo ISMA
+  doc.setFillColor(0, 122, 0);
+  doc.rect(0, 0, pageW, 30, 'F');
+  try {
+    doc.addImage(logos.isma, 'PNG', marginX, 4, 34, 21);
+  } catch {}
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  doc.text('REPORTE DE JORNADA DE CAMPO', pageW - marginX, 13, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(10);
+  doc.text(fmtFechaLargaEs(fecha), pageW - marginX, 21, { align: 'right' });
+  doc.setFontSize(8);
+  doc.text('Global Green — Dirección de Operaciones / ISMA Municipio Silva', pageW - marginX, 26.5, { align: 'right' });
+
+  y = 38;
+
+  // Bloque de datos generales
+  const metaItems: [string, string][] = [
+    ['Hora de inicio / Horario:', rep.horario.trim() || 'No especificado'],
+    ['Zona ejecutada:', rep.zonaEjecutada.trim() || 'No especificada'],
+    ['Equipo Participante:', rep.equipoParticipante.trim() || 'No especificado'],
+    ['ISMA:', rep.isma.trim() || 'N/A'],
+  ];
+
+  // Calcular alto de caja de metadatos
+  doc.setFontSize(9.5);
+  let boxH = 6;
+  const wrappedMeta = metaItems.map(([lbl, val]) => {
+    const lines = doc.splitTextToSize(val, contentW - 44);
+    boxH += Math.max(1, lines.length) * 5 + 1.5;
+    return { lbl, lines };
+  });
+
+  doc.setFillColor(244, 249, 244);
+  doc.setDrawColor(190, 220, 190);
+  doc.roundedRect(marginX, y, contentW, boxH, 2.5, 2.5, 'FD');
+
+  let my = y + 6;
+  wrappedMeta.forEach(({ lbl, lines }) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(0, 95, 0);
+    doc.text(lbl, marginX + 4, my);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(30, 41, 59);
+    doc.text(lines, marginX + 46, my);
+    my += Math.max(1, lines.length) * 5 + 1.5;
+  });
+
+  y += boxH + 8;
+
+  // Resumen de la jornada
+  if (rep.resumen.trim()) {
+    checkPage(18);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(0, 100, 0);
+    doc.text('RESUMEN DEL DESPLIEGUE', marginX, y);
+    y += 2;
+    doc.setDrawColor(0, 122, 0);
+    doc.setLineWidth(0.4);
+    doc.line(marginX, y, marginX + contentW, y);
+    y += 5.5;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(30, 41, 59);
+    const resLines = doc.splitTextToSize(rep.resumen.trim(), contentW);
+    resLines.forEach((ln: string) => {
+      checkPage(6);
+      doc.text(ln, marginX, y);
+      y += 5.2;
+    });
+    y += 4;
+  }
+
+  // Usuarios / Comercios visitados
+  const visitados = (rep.usuariosVisitados || []).map((u) => u.trim()).filter(Boolean);
+  checkPage(18);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(0, 100, 0);
+  doc.text(`USUARIOS / COMERCIOS VISITADOS (${visitados.length})`, marginX, y);
+  y += 2;
+  doc.setDrawColor(0, 122, 0);
+  doc.setLineWidth(0.4);
+  doc.line(marginX, y, marginX + contentW, y);
+  y += 6;
+
+  if (visitados.length === 0) {
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(9.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('No se registraron usuarios visitados en esta jornada.', marginX, y);
+    y += 7;
+  } else {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9.5);
+    doc.setTextColor(30, 41, 59);
+    visitados.forEach((u, idx) => {
+      const itemLines = doc.splitTextToSize(`${idx + 1}. ${u}`, contentW - 6);
+      const rowH = Math.max(1, itemLines.length) * 4.8 + 1.8;
+      checkPage(rowH + 2);
+      if (idx % 2 === 0) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(marginX, y - 3.6, contentW, rowH, 'F');
+      }
+      doc.text(itemLines, marginX + 3, y);
+      y += rowH;
+    });
+    y += 4;
+  }
+
+  // Observaciones / Cierre
+  if (rep.observacionesCierre.trim()) {
+    checkPage(18);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(0, 100, 0);
+    doc.text('CONCLUSIONES / OBSERVACIONES', marginX, y);
+    y += 2;
+    doc.setDrawColor(0, 122, 0);
+    doc.setLineWidth(0.4);
+    doc.line(marginX, y, marginX + contentW, y);
+    y += 5.5;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(30, 41, 59);
+    const obsLines = doc.splitTextToSize(rep.observacionesCierre.trim(), contentW);
+    obsLines.forEach((ln: string) => {
+      checkPage(6);
+      doc.text(ln, marginX, y);
+      y += 5.2;
+    });
+    y += 6;
+  }
+
+  // Firmas al pie
+  checkPage(26);
+  y = Math.max(y + 10, pageH - 34);
+  doc.setDrawColor(148, 163, 184);
+  doc.setLineWidth(0.3);
+  doc.line(marginX + 8, y, marginX + 76, y);
+  doc.line(pageW - marginX - 76, y, pageW - marginX - 8, y);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text('Responsable de Jornada (Global Green)', marginX + 42, y + 4.5, { align: 'center' });
+  doc.text('Representante ISMA / Supervisión', pageW - marginX - 42, y + 4.5, { align: 'center' });
+
+  doc.save(`Reporte_Jornada_${fecha}.pdf`);
 };
 
 // Construye las semanas de un mes dado (Lunes-Viernes + opcional Sábado y/o Domingo)
@@ -184,6 +424,21 @@ export default function JornadasPage() {
   const [editAnalistas, setEditAnalistas] = useState<string[]>([]);
   const [editMeta, setEditMeta] = useState<number>(0);
   const [editNotas, setEditNotas] = useState('');
+
+  // Modal de Reporte de Jornada (informe descargable PDF / TXT / WhatsApp)
+  const [reporteFecha, setReporteFecha] = useState<string | null>(null);
+  const [repHorario, setRepHorario] = useState('');
+  const [repZona, setRepZona] = useState('');
+  const [repEquipo, setRepEquipo] = useState('');
+  const [repIsma, setRepIsma] = useState('');
+  const [repResumen, setRepResumen] = useState('');
+  const [repVisitados, setRepVisitados] = useState<string[]>([]);
+  const [repCierre, setRepCierre] = useState('');
+  const [nuevoUsuarioTxt, setNuevoUsuarioTxt] = useState('');
+  const [busquedaContrib, setBusquedaContrib] = useState('');
+  const [resultadosContrib, setResultadosContrib] = useState<{ id: number; razon_social: string; rif: string }[]>([]);
+  const [buscandoContrib, setBuscandoContrib] = useState(false);
+  const [copiadoOk, setCopiadoOk] = useState(false);
 
   const cargarTodo = useCallback(async () => {
     setIsLoading(true);
@@ -277,12 +532,141 @@ export default function JornadasPage() {
         actividad: actividadTexto,
         analistas: editAnalistas,
         metaComercios: Number(editMeta) || 0,
-        notas: editNotas.trim()
+        notas: editNotas.trim(),
+        reporte: diasMap[editingFecha]?.reporte
       }
     };
     setDiasMap(nextMap);
     setEditingFecha(null);
     await persistirMapa(nextMap);
+  };
+
+  const abrirReporteDia = (fecha: string) => {
+    const dia = diasMap[fecha];
+    const rep = dia?.reporte;
+    setReporteFecha(fecha);
+    setRepHorario(rep?.horario || '8:00 AM / 12:00 PM');
+    setRepZona(rep?.zonaEjecutada || dia?.sector || dia?.actividad || '');
+    setRepEquipo(rep?.equipoParticipante || formatearListaNombres(dia?.analistas || []));
+    setRepIsma(rep?.isma || '');
+    setRepResumen(
+      rep?.resumen ||
+        `Durante el día de hoy se realizó una jornada de campo en ${dia?.sector || dia?.actividad || 'el sector asignado'}, la cual tuvo por objetivo visitas de cobro de morosos y actualización de datos.`
+    );
+    setRepVisitados(Array.isArray(rep?.usuariosVisitados) ? [...rep.usuariosVisitados] : []);
+    setRepCierre(rep?.observacionesCierre || '');
+    setNuevoUsuarioTxt('');
+    setBusquedaContrib('');
+    setResultadosContrib([]);
+    setCopiadoOk(false);
+  };
+
+  // Búsqueda rápida de contribuyentes en BD para agregarlos al reporte con 1 clic
+  useEffect(() => {
+    if (!reporteFecha) return;
+    const q = busquedaContrib.trim();
+    if (q.length < 2) {
+      setResultadosContrib([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setBuscandoContrib(true);
+      try {
+        const { data } = await supabase
+          .from('contribuyentes')
+          .select('id, razon_social, rif')
+          .or(`razon_social.ilike.%${q}%,rif.ilike.%${q}%`)
+          .limit(8);
+        setResultadosContrib((data as any[]) || []);
+      } catch {
+        setResultadosContrib([]);
+      } finally {
+        setBuscandoContrib(false);
+      }
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [busquedaContrib, reporteFecha]);
+
+  const agregarUsuarioAReporte = (nombre: string) => {
+    const lineas = nombre
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^[\-\*\u2022\d\.\)\s]+/, '').trim())
+      .filter(Boolean);
+    if (lineas.length === 0) return;
+    setRepVisitados((prev) => {
+      const next = [...prev];
+      lineas.forEach((item) => {
+        if (!next.some((x) => x.toLowerCase() === item.toLowerCase())) {
+          next.push(item);
+        }
+      });
+      return next;
+    });
+  };
+
+  const construirObjetoReporteActual = (): ReporteJornada => ({
+    horario: repHorario.trim(),
+    zonaEjecutada: repZona.trim(),
+    equipoParticipante: repEquipo.trim(),
+    isma: repIsma.trim(),
+    resumen: repResumen.trim(),
+    usuariosVisitados: repVisitados.map((u) => u.trim()).filter(Boolean),
+    observacionesCierre: repCierre.trim(),
+  });
+
+  const guardarReporteDia = async (cerrarDespues = false) => {
+    if (!reporteFecha) return null;
+    const repObj = construirObjetoReporteActual();
+    const existing = diasMap[reporteFecha];
+    const nextMap: Record<string, DiaJornada> = {
+      ...diasMap,
+      [reporteFecha]: {
+        fecha: reporteFecha,
+        tipoActividad: existing?.tipoActividad || (repObj.zonaEjecutada ? 'VISITAS' : ''),
+        sector: existing?.sector || repObj.zonaEjecutada.toUpperCase(),
+        actividad: existing?.actividad || repObj.zonaEjecutada.toUpperCase() || 'VISITAS',
+        analistas: existing?.analistas || [],
+        metaComercios: existing?.metaComercios || 0,
+        notas: existing?.notas || '',
+        reporte: repObj,
+      },
+    };
+    setDiasMap(nextMap);
+    await persistirMapa(nextMap);
+    if (cerrarDespues) setReporteFecha(null);
+    return repObj;
+  };
+
+  const handleDescargarPDF = async () => {
+    if (!reporteFecha) return;
+    const repObj = (await guardarReporteDia(false)) || construirObjetoReporteActual();
+    descargarReportePDF(reporteFecha, repObj);
+  };
+
+  const handleDescargarTXT = async () => {
+    if (!reporteFecha) return;
+    const repObj = (await guardarReporteDia(false)) || construirObjetoReporteActual();
+    const texto = construirTextoReporte(reporteFecha, repObj);
+    const blob = new Blob([texto], { type: 'text/plain;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Reporte_Jornada_${reporteFecha}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopiarTexto = async () => {
+    if (!reporteFecha) return;
+    const repObj = construirObjetoReporteActual();
+    const texto = construirTextoReporte(reporteFecha, repObj);
+    try {
+      await navigator.clipboard.writeText(texto);
+      setCopiadoOk(true);
+      setTimeout(() => setCopiadoOk(false), 2500);
+    } catch {
+      alert('No se pudo copiar al portapapeles.');
+    }
   };
 
   const toggleAnalistaModal = (nombre: string) => {
@@ -698,6 +1082,22 @@ export default function JornadasPage() {
                                       <UserPlus className="w-3 h-3" /> Sin analista
                                     </span>
                                   )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      abrirReporteDia(iso);
+                                    }}
+                                    className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors ${
+                                      dia?.reporte
+                                        ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700'
+                                        : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-400 hover:text-emerald-700'
+                                    }`}
+                                    title="Redactar o descargar Reporte de Jornada (PDF / WhatsApp)"
+                                  >
+                                    <FileText className="w-3 h-3" />
+                                    {dia?.reporte ? `Informe (${dia.reporte.usuariosVisitados?.length || 0})` : 'Informe'}
+                                  </button>
                                 </div>
                               )}
                             </div>
@@ -847,24 +1247,305 @@ export default function JornadasPage() {
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setEditingFecha(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50"
+                  onClick={() => {
+                    const f = editingFecha;
+                    setEditingFecha(null);
+                    if (f) abrirReporteDia(f);
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-extrabold hover:bg-emerald-100 inline-flex items-center gap-1.5"
                 >
-                  Cancelar
+                  <FileText className="w-4 h-4" />
+                  Informe de Jornada
                 </button>
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  className="px-5 py-2 rounded-xl bg-[#007a00] hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm"
-                >
-                  <Save className="w-4 h-4" />
-                  {isSaving ? 'Guardando...' : 'Guardar Jornada'}
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingFecha(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSaving}
+                    className="px-5 py-2 rounded-xl bg-[#007a00] hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm"
+                  >
+                    <Save className="w-4 h-4" />
+                    {isSaving ? 'Guardando...' : 'Guardar Jornada'}
+                  </button>
+                </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE REPORTE DE JORNADA (DESCARGABLE EN PDF / TXT / WHATSAPP) */}
+      {reporteFecha && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 z-50">
+          <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-3xl max-h-[92vh] shadow-2xl overflow-hidden flex flex-col">
+            {/* Header */}
+            <div className="px-6 py-4 bg-gradient-to-r from-[#007a00] to-emerald-700 text-white flex items-center justify-between shrink-0">
+              <div>
+                <h3 className="text-base font-black flex items-center gap-2">
+                  <FileText className="w-5 h-5" /> Reporte de Jornada — {fmtFechaLargaEs(reporteFecha)}
+                </h3>
+                <p className="text-xs text-emerald-100 mt-0.5">
+                  Completa los datos del despliegue para guardar y descargar el informe oficial en PDF o copiar para WhatsApp
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReporteFecha(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-extrabold uppercase text-slate-600 mb-1 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-emerald-600" /> Hora de inicio / Horario
+                  </label>
+                  <input
+                    type="text"
+                    value={repHorario}
+                    onChange={(e) => setRepHorario(e.target.value)}
+                    placeholder="Ej: 8Am / 12Pm"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold uppercase text-slate-600 mb-1 flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-600" /> Zona ejecutada
+                  </label>
+                  <input
+                    type="text"
+                    value={repZona}
+                    onChange={(e) => setRepZona(e.target.value)}
+                    placeholder="Ej: Av. Hugo Chávez - Punto informativo terminal de pasajeros"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-extrabold uppercase text-slate-600 mb-1">
+                    Equipo Participante
+                  </label>
+                  <input
+                    type="text"
+                    value={repEquipo}
+                    onChange={(e) => setRepEquipo(e.target.value)}
+                    placeholder="Ej: Edifel Aranguren, Rosangel Puertas, Yoanna Arens y Jose Monroy"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-extrabold uppercase text-slate-600 mb-1">
+                    ISMA (Acompañamiento)
+                  </label>
+                  <input
+                    type="text"
+                    value={repIsma}
+                    onChange={(e) => setRepIsma(e.target.value)}
+                    placeholder="Ej: Elizabeth y Jennedier"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold uppercase text-slate-600 mb-1">
+                  Resumen / Descripción de la Jornada
+                </label>
+                <textarea
+                  rows={3}
+                  value={repResumen}
+                  onChange={(e) => setRepResumen(e.target.value)}
+                  placeholder="Durante el día de hoy se realizó una jornada..."
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+
+              {/* Sección de Usuarios / Comercios Visitados */}
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-xs font-extrabold uppercase text-slate-700">
+                    Usuarios / Comercios Visitados ({repVisitados.length})
+                  </label>
+                  {repVisitados.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setRepVisitados([])}
+                      className="text-[11px] font-bold text-rose-600 hover:underline"
+                    >
+                      Limpiar lista
+                    </button>
+                  )}
+                </div>
+
+                {/* Buscador en contribuyentes registrados */}
+                <div className="relative">
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={busquedaContrib}
+                      onChange={(e) => setBusquedaContrib(e.target.value)}
+                      placeholder="Buscar contribuyente registrado por nombre o RIF para agregarlo..."
+                      className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:border-emerald-600"
+                    />
+                    {buscandoContrib && (
+                      <Loader2 className="w-4 h-4 text-emerald-600 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+                    )}
+                  </div>
+                  {resultadosContrib.length > 0 && (
+                    <div className="mt-1 max-h-40 overflow-y-auto bg-white border border-slate-200 rounded-xl shadow-lg divide-y divide-slate-100">
+                      {resultadosContrib.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            agregarUsuarioAReporte(c.razon_social);
+                            setBusquedaContrib('');
+                            setResultadosContrib([]);
+                          }}
+                          className="w-full px-3 py-2 text-left hover:bg-emerald-50 flex items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="font-bold text-slate-800 truncate">{c.razon_social}</span>
+                          <span className="text-[10px] font-mono text-slate-500 shrink-0">{c.rif}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Entrada manual (soporta 1 o varias líneas pegadas) */}
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={nuevoUsuarioTxt}
+                    onChange={(e) => setNuevoUsuarioTxt(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        agregarUsuarioAReporte(nuevoUsuarioTxt);
+                        setNuevoUsuarioTxt('');
+                      }
+                    }}
+                    onPaste={(e) => {
+                      const pasted = e.clipboardData.getData('text');
+                      if (pasted.includes('\n')) {
+                        e.preventDefault();
+                        agregarUsuarioAReporte(pasted);
+                        setNuevoUsuarioTxt('');
+                      }
+                    }}
+                    placeholder="O escribir comercio manual (Enter para agregar; puedes pegar varias líneas)..."
+                    className="flex-1 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-emerald-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      agregarUsuarioAReporte(nuevoUsuarioTxt);
+                      setNuevoUsuarioTxt('');
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Plus className="w-4 h-4" /> Agregar
+                  </button>
+                </div>
+
+                {/* Listado de visitados */}
+                {repVisitados.length > 0 ? (
+                  <div className="max-h-44 overflow-y-auto bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+                    {repVisitados.map((u, idx) => (
+                      <div key={idx} className="px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
+                        <span className="text-slate-700 font-medium">
+                          <span className="font-mono text-slate-400 mr-2">{idx + 1}.</span>
+                          {u}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setRepVisitados((prev) => prev.filter((_, i) => i !== idx))}
+                          className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                          title="Quitar"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-400 italic text-center py-2">
+                    Aún no has agregado usuarios visitados en esta jornada.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-extrabold uppercase text-slate-600 mb-1">
+                  Observaciones / Conclusión de Cierre
+                </label>
+                <textarea
+                  rows={2}
+                  value={repCierre}
+                  onChange={(e) => setRepCierre(e.target.value)}
+                  placeholder="Ej: Los 13 usuarios indicaron que pagarán parte de su deuda antes de finalizar el año 2026."
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+            </div>
+
+            {/* Footer Actions */}
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopiarTexto}
+                  className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  {copiadoOk ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                  {copiadoOk ? 'Copiado para WhatsApp' : 'Copiar Texto'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDescargarTXT}
+                  className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5"
+                >
+                  <FileDown className="w-4 h-4" />
+                  Descargar TXT
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => guardarReporteDia(true)}
+                  className="px-4 py-2 rounded-xl border border-emerald-600 text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 text-xs font-extrabold inline-flex items-center gap-1.5"
+                >
+                  <Save className="w-4 h-4" />
+                  {isSaving ? 'Guardando...' : 'Solo Guardar'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={handleDescargarPDF}
+                  className="px-5 py-2 rounded-xl bg-[#007a00] hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm"
+                >
+                  <FileDown className="w-4 h-4" />
+                  Guardar y Descargar PDF
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
