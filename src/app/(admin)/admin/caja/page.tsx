@@ -2503,6 +2503,15 @@ await supabase.from('documentos').insert([{
                             <>
                               <span className="text-[10px] text-orange-600 font-bold bg-orange-100 px-2 py-0.5 rounded uppercase mb-0.5">Transf. por conciliar</span>
                               <span className="font-bold text-orange-700">Bs. {formatBs(getPendingMontoForRecibo(r.referencia))}</span>
+                              {parseFloat(getReciboMonto(r)) > 0.01 ? (
+                                <span className="text-[10px] font-bold text-slate-600 mt-0.5">
+                                  Resta: Bs. {formatBs(getReciboMonto(r))}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-bold text-emerald-700 mt-0.5">
+                                  Cubierto 100%
+                                </span>
+                              )}
                             </>
                           ) : abonoInfo.esAbono && abonoInfo.montoAbonado > 0 ? (
                             <>
