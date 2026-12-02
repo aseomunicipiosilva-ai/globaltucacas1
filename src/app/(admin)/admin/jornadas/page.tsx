@@ -19,13 +19,35 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
+type TipoActividadJornada = '' | 'OFICINA' | 'VISITAS' | 'CENSO' | 'TAQUILLA MÓVIL';
+
 interface DiaJornada {
   fecha: string; // YYYY-MM-DD
+  tipoActividad?: TipoActividadJornada;
+  sector?: string;
   actividad: string;
   analistas: string[]; // lista de nombres/usuarios asignados
   metaComercios?: number;
   notas?: string;
 }
+
+const TIPOS_ACTIVIDAD: { id: Exclude<TipoActividadJornada, ''>; label: string; badgeCls: string }[] = [
+  { id: 'OFICINA', label: 'Oficina', badgeCls: 'bg-slate-100 text-slate-700 border-slate-300' },
+  { id: 'VISITAS', label: 'Visitas', badgeCls: 'bg-blue-100 text-blue-800 border-blue-300' },
+  { id: 'CENSO', label: 'Censo', badgeCls: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
+  { id: 'TAQUILLA MÓVIL', label: 'Taquilla Móvil', badgeCls: 'bg-purple-100 text-purple-800 border-purple-300' },
+];
+
+const inferTipoActividad = (d?: DiaJornada): TipoActividadJornada => {
+  if (!d) return '';
+  if (d.tipoActividad) return d.tipoActividad;
+  const txt = (d.actividad || '').toUpperCase();
+  if (!txt) return '';
+  if (txt.includes('TAQUILLA')) return 'TAQUILLA MÓVIL';
+  if (txt.includes('CENSO')) return 'CENSO';
+  if (txt.includes('OFICINA')) return 'OFICINA';
+  return 'VISITAS';
+};
 
 interface Trabajador {
   id: string | number;
@@ -140,7 +162,8 @@ export default function JornadasPage() {
 
   // Modal de edición / asignación de analistas para un día específico
   const [editingFecha, setEditingFecha] = useState<string | null>(null);
-  const [editActividad, setEditActividad] = useState('');
+  const [editTipoActividad, setEditTipoActividad] = useState<TipoActividadJornada>('');
+  const [editSector, setEditSector] = useState('');
   const [editAnalistas, setEditAnalistas] = useState<string[]>([]);
   const [editMeta, setEditMeta] = useState<number>(0);
   const [editNotas, setEditNotas] = useState('');
@@ -205,8 +228,15 @@ export default function JornadasPage() {
 
   const abrirEditorDia = (fecha: string) => {
     const existing = diasMap[fecha];
+    const tipoInf = inferTipoActividad(existing);
     setEditingFecha(fecha);
-    setEditActividad(existing?.actividad || '');
+    setEditTipoActividad(tipoInf);
+    const secInicial = existing?.sector !== undefined
+      ? existing.sector
+      : (existing?.actividad || '')
+          .replace(/^(OFICINA|VISITAS|CENSO|TAQUILLA M[OÓ]VIL)\s*[—\-:]?\s*/i, '')
+          .trim();
+    setEditSector(secInicial);
     setEditAnalistas(Array.isArray(existing?.analistas) ? [...existing.analistas] : []);
     setEditMeta(Number(existing?.metaComercios || 0));
     setEditNotas(existing?.notas || '');
@@ -215,11 +245,19 @@ export default function JornadasPage() {
   const guardarDia = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingFecha) return;
+    const tipoClean = editTipoActividad;
+    const secClean = editSector.trim().toUpperCase();
+    const actividadTexto = tipoClean
+      ? (secClean ? `${tipoClean} — ${secClean}` : tipoClean)
+      : secClean;
+
     const nextMap: Record<string, DiaJornada> = {
       ...diasMap,
       [editingFecha]: {
         fecha: editingFecha,
-        actividad: editActividad.trim().toUpperCase(),
+        tipoActividad: tipoClean,
+        sector: secClean,
+        actividad: actividadTexto,
         analistas: editAnalistas,
         metaComercios: Number(editMeta) || 0,
         notas: editNotas.trim()
@@ -568,11 +606,22 @@ export default function JornadasPage() {
                             title="Haz clic para editar actividad o asignar analistas"
                           >
                             <div className="min-h-[78px] flex flex-col justify-between gap-2">
-                              <div className="text-center">
+                              <div className="text-center space-y-1">
                                 {actividad ? (
-                                  <div className="text-xs font-extrabold text-slate-800 leading-snug">
-                                    {actividad}
-                                  </div>
+                                  <>
+                                    {(() => {
+                                      const tAct = inferTipoActividad(dia);
+                                      const tMeta = TIPOS_ACTIVIDAD.find((x) => x.id === tAct);
+                                      return tMeta ? (
+                                        <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-black uppercase border ${tMeta.badgeCls}`}>
+                                          {tMeta.label}
+                                        </span>
+                                      ) : null;
+                                    })()}
+                                    <div className="text-xs font-extrabold text-slate-800 leading-snug">
+                                      {dia?.sector || actividad}
+                                    </div>
+                                  </>
                                 ) : (
                                   <div className="text-[11px] text-slate-300 italic py-2 group-hover:text-slate-500">
                                     + Programar día
@@ -649,22 +698,58 @@ export default function JornadasPage() {
 
             <form onSubmit={guardarDia} className="p-6 space-y-4">
               <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-extrabold uppercase text-slate-600">
+                    Actividad de la Jornada *
+                  </label>
+                  {editTipoActividad && (
+                    <button
+                      type="button"
+                      onClick={() => { setEditTipoActividad(''); setEditSector(''); }}
+                      className="text-[11px] font-bold text-slate-400 hover:text-rose-600"
+                    >
+                      Dejar día libre
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {TIPOS_ACTIVIDAD.map((t) => {
+                    const active = editTipoActividad === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setEditTipoActividad(t.id)}
+                        className={`py-2.5 px-3 rounded-xl text-xs font-black uppercase border-2 transition-all ${
+                          active
+                            ? 'bg-[#007a00] text-white border-[#007a00] shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
                 <label className="block text-xs font-extrabold uppercase text-slate-600 mb-1.5">
-                  Actividad / Sector
+                  Sector / Ubicación (Opcional)
                 </label>
                 <input
                   type="text"
-                  value={editActividad}
-                  onChange={(e) => setEditActividad(e.target.value)}
-                  placeholder="Ej. CASCO CENTRAL, CENSO BOCA DE AROA, OFICINA..."
+                  value={editSector}
+                  onChange={(e) => setEditSector(e.target.value)}
+                  placeholder="Ej. CASCO CENTRAL, BOCA DE AROA, AV HUGO CHAVEZ..."
                   className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-800 uppercase focus:outline-none focus:border-emerald-600"
                 />
                 <div className="flex flex-wrap gap-1.5 mt-2">
-                  {['OFICINA', 'OFICINA/PUNTO INFORMATIVO', 'CASCO CENTRAL', 'CENSO BOCA DE AROA', 'AV HUGO CHAVEZ / AV LIBERTADOR', 'MORON CORO'].map((preset) => (
+                  {['PUNTO INFORMATIVO', 'CASCO CENTRAL', 'BOCA DE AROA', 'AV HUGO CHAVEZ / AV LIBERTADOR', 'MORON CORO'].map((preset) => (
                     <button
                       key={preset}
                       type="button"
-                      onClick={() => setEditActividad(preset)}
+                      onClick={() => setEditSector(preset)}
                       className="text-[10px] font-bold px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-800 border border-slate-200 transition-colors"
                     >
                       {preset}
