@@ -29,7 +29,7 @@ import jsPDF from 'jspdf';
 import { logos } from '@/lib/logosBase64';
 import { supabase } from '@/lib/supabase';
 
-type TipoActividadJornada = '' | 'OFICINA' | 'VISITAS' | 'CENSO' | 'TAQUILLA MÓVIL';
+type TipoActividadJornada = '' | 'OFICINA' | 'VISITAS' | 'CENSO' | 'TAQUILLA MÓVIL' | 'OTROS';
 
 interface ReporteJornada {
   horario: string;
@@ -44,6 +44,7 @@ interface ReporteJornada {
 interface DiaJornada {
   fecha: string; // YYYY-MM-DD
   tipoActividad?: TipoActividadJornada;
+  actividadPersonalizada?: string;
   sector?: string;
   actividad: string;
   analistas: string[]; // lista de nombres/usuarios asignados
@@ -57,6 +58,7 @@ const TIPOS_ACTIVIDAD: { id: Exclude<TipoActividadJornada, ''>; label: string; b
   { id: 'VISITAS', label: 'Visitas', badgeCls: 'bg-blue-100 text-blue-800 border-blue-300' },
   { id: 'CENSO', label: 'Censo', badgeCls: 'bg-emerald-100 text-emerald-800 border-emerald-300' },
   { id: 'TAQUILLA MÓVIL', label: 'Taquilla Móvil', badgeCls: 'bg-purple-100 text-purple-800 border-purple-300' },
+  { id: 'OTROS', label: 'Otros', badgeCls: 'bg-amber-100 text-amber-800 border-amber-300' },
 ];
 
 const inferTipoActividad = (d?: DiaJornada): TipoActividadJornada => {
@@ -420,6 +422,7 @@ export default function JornadasPage() {
   // Modal de edición / asignación de analistas para un día específico
   const [editingFecha, setEditingFecha] = useState<string | null>(null);
   const [editTipoActividad, setEditTipoActividad] = useState<TipoActividadJornada>('');
+  const [editActividadOtros, setEditActividadOtros] = useState('');
   const [editSector, setEditSector] = useState('');
   const [editAnalistas, setEditAnalistas] = useState<string[]>([]);
   const [editMeta, setEditMeta] = useState<number>(0);
@@ -503,6 +506,7 @@ export default function JornadasPage() {
     const tipoInf = inferTipoActividad(existing);
     setEditingFecha(fecha);
     setEditTipoActividad(tipoInf);
+    setEditActividadOtros(existing?.actividadPersonalizada || '');
     const secInicial = existing?.sector !== undefined
       ? existing.sector
       : (existing?.actividad || '')
@@ -518,9 +522,11 @@ export default function JornadasPage() {
     e.preventDefault();
     if (!editingFecha) return;
     const tipoClean = editTipoActividad;
+    const otrosClean = tipoClean === 'OTROS' ? editActividadOtros.trim().toUpperCase() : '';
     const secClean = editSector.trim().toUpperCase();
-    const actividadTexto = tipoClean
-      ? (secClean ? `${tipoClean} — ${secClean}` : tipoClean)
+    const etiquetaActividad = tipoClean === 'OTROS' ? (otrosClean || 'OTROS') : tipoClean;
+    const actividadTexto = etiquetaActividad
+      ? (secClean ? `${etiquetaActividad} — ${secClean}` : etiquetaActividad)
       : secClean;
 
     const nextMap: Record<string, DiaJornada> = {
@@ -528,6 +534,7 @@ export default function JornadasPage() {
       [editingFecha]: {
         fecha: editingFecha,
         tipoActividad: tipoClean,
+        actividadPersonalizada: otrosClean,
         sector: secClean,
         actividad: actividadTexto,
         analistas: editAnalistas,
@@ -1041,9 +1048,13 @@ export default function JornadasPage() {
                                     {(() => {
                                       const tAct = inferTipoActividad(dia);
                                       const tMeta = TIPOS_ACTIVIDAD.find((x) => x.id === tAct);
+                                      const badgeLabel =
+                                        tAct === 'OTROS'
+                                          ? (dia?.actividadPersonalizada?.trim() || 'Otros')
+                                          : tMeta?.label;
                                       return tMeta ? (
                                         <span className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-black uppercase border ${tMeta.badgeCls}`}>
-                                          {tMeta.label}
+                                          {badgeLabel}
                                         </span>
                                       ) : null;
                                     })()}
@@ -1144,14 +1155,14 @@ export default function JornadasPage() {
                   {editTipoActividad && (
                     <button
                       type="button"
-                      onClick={() => { setEditTipoActividad(''); setEditSector(''); }}
+                      onClick={() => { setEditTipoActividad(''); setEditActividadOtros(''); setEditSector(''); }}
                       className="text-[11px] font-bold text-slate-400 hover:text-rose-600"
                     >
                       Dejar día libre
                     </button>
                   )}
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                   {TIPOS_ACTIVIDAD.map((t) => {
                     const active = editTipoActividad === t.id;
                     return (
@@ -1159,7 +1170,7 @@ export default function JornadasPage() {
                         key={t.id}
                         type="button"
                         onClick={() => setEditTipoActividad(t.id)}
-                        className={`py-2.5 px-3 rounded-xl text-xs font-black uppercase border-2 transition-all ${
+                        className={`py-2.5 px-2.5 rounded-xl text-xs font-black uppercase border-2 transition-all ${
                           active
                             ? 'bg-[#007a00] text-white border-[#007a00] shadow-sm'
                             : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40'
@@ -1170,6 +1181,18 @@ export default function JornadasPage() {
                     );
                   })}
                 </div>
+                {editTipoActividad === 'OTROS' && (
+                  <div className="mt-2.5">
+                    <input
+                      type="text"
+                      value={editActividadOtros}
+                      onChange={(e) => setEditActividadOtros(e.target.value)}
+                      placeholder="Escriba la actividad personalizada (ej: PUNTO INFORMATIVO, REUNIÓN...)"
+                      className="w-full border border-amber-400 bg-amber-50/40 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-800 uppercase focus:outline-none focus:border-emerald-600"
+                      autoFocus
+                    />
+                  </div>
+                )}
               </div>
 
               <div>
