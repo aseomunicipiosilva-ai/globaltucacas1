@@ -92,6 +92,10 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
   const [modalMetaCobranza, setModalMetaCobranza] = useState<number>(0);
   const [modalSelectedIds, setModalSelectedIds] = useState<Set<string>>(new Set());
 
+  // Modal de Asignación Aleatoria según Meta por Trabajador
+  const [showRandomModal, setShowRandomModal] = useState(false);
+  const [randomSelectedUsers, setRandomSelectedUsers] = useState<Set<string>>(new Set());
+
   // Filtros bitácora
   const [search, setSearch] = useState('');
   const [filtroEfectivo, setFiltroEfectivo] = useState<string>('todos');
@@ -299,20 +303,79 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
     await guardarConfiguracion(nextCfg);
   };
 
-  const repartirSinAsignar = async () => {
+  const getConteoAsignadosAnalista = (usuario: string) => {
+    const uNorm = normUser(usuario);
+    return morosos.filter((m) => normUser(ccConfig.asignaciones[m.identidad] || '') === uNorm).length;
+  };
+
+  const abrirModalAsignacionAleatoria = () => {
     if (analistasVisibles.length === 0) return alert('No hay analistas activos en Call Center para repartir morosos.');
     const sinAsignar = morosos.filter((m) => !ccConfig.asignaciones[m.identidad]);
     if (sinAsignar.length === 0) return alert('Todos los morosos ya tienen un analista asignado.');
-    if (!confirm(`¿Repartir ${sinAsignar.length} contribuyentes morosos sin asignar equitativamente entre los ${analistasVisibles.length} analistas activos en Call Center?`)) return;
+
+    // Pre-seleccionar por defecto los analistas que aún tienen cupo disponible en su meta
+    const conCupo = analistasVisibles
+      .filter((a) => {
+        const meta = ccConfig.metas[a.usuario]?.llamadasDiarias ?? 30;
+        const ya = getConteoAsignadosAnalista(a.usuario);
+        return meta > ya;
+      })
+      .map((a) => a.usuario);
+    setRandomSelectedUsers(new Set(conCupo));
+    setShowRandomModal(true);
+  };
+
+  const ejecutarAsignacionAleatoria = async () => {
+    if (randomSelectedUsers.size === 0) {
+      return alert('Seleccione al menos un trabajador para asignarle morosos.');
+    }
+    const sinAsignar = morosos.filter((m) => !ccConfig.asignaciones[m.identidad]);
+    if (sinAsignar.length === 0) {
+      setShowRandomModal(false);
+      return alert('No hay morosos sin asignar disponibles.');
+    }
+
+    // Mezclar aleatoriamente (Fisher-Yates)
+    const pool = [...sinAsignar];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
 
     const nextAsig = { ...ccConfig.asignaciones };
-    sinAsignar.forEach((m, idx) => {
-      const analista = analistasVisibles[idx % analistasVisibles.length];
-      nextAsig[m.identidad] = analista.usuario;
-    });
+    let cursor = 0;
+    let totalAsignados = 0;
+    const resumenPorAnalista: string[] = [];
+
+    const seleccionados = analistasVisibles.filter((a) => randomSelectedUsers.has(a.usuario));
+    for (const a of seleccionados) {
+      const meta = ccConfig.metas[a.usuario]?.llamadasDiarias ?? 30;
+      const ya = getConteoAsignadosAnalista(a.usuario);
+      const cupo = Math.max(0, meta - ya);
+      if (cupo <= 0) continue;
+
+      let countA = 0;
+      while (countA < cupo && cursor < pool.length) {
+        nextAsig[pool[cursor].identidad] = a.usuario;
+        cursor++;
+        countA++;
+        totalAsignados++;
+      }
+      if (countA > 0) {
+        resumenPorAnalista.push(`${a.nombre}: +${countA}`);
+      }
+    }
+
+    if (totalAsignados === 0) {
+      return alert('Los trabajadores seleccionados ya tienen su meta completa (o su meta es 0). Ajusta la meta primero.');
+    }
+
     const nextCfg = { ...ccConfig, asignaciones: nextAsig };
     setCcConfig(nextCfg);
+    setShowRandomModal(false);
     await guardarConfiguracion(nextCfg);
+    setConfigMsg(`Asignados ${totalAsignados} morosos aleatorios (${resumenPorAnalista.join(', ')})`);
+    setTimeout(() => setConfigMsg(''), 6000);
   };
 
   const abrirLlamadaDesdeMoroso = (m: MorosoRow) => {
@@ -1030,6 +1093,14 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
               </div>
               <button
                 type="button"
+                onClick={abrirModalAsignacionAleatoria}
+                className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs"
+                title="Seleccionar trabajadores y asignarles morosos aleatorios según su meta"
+              >
+                <Shuffle className="w-3.5 h-3.5" /> Asignación Aleatoria
+              </button>
+              <button
+                type="button"
                 onClick={() => handleDescargarReportePDF()}
                 className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs"
               >
@@ -1244,11 +1315,11 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
 
               <button
                 type="button"
-                onClick={repartirSinAsignar}
+                onClick={abrirModalAsignacionAleatoria}
                 className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs"
-                title="Distribuir morosos sin asignar equitativamente entre analistas activos"
+                title="Seleccionar a qué trabajadores asignar morosos aleatorios según su meta"
               >
-                <Shuffle className="w-3.5 h-3.5" /> Repartir Sin Asignar
+                <Shuffle className="w-3.5 h-3.5" /> Asignación Aleatoria
               </button>
 
               <button
@@ -1919,6 +1990,150 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                     {savingConfig
                       ? 'Guardando...'
                       : `Guardar Meta (${modalSelectedIds.size}${limiteMeta > 0 ? `/${limiteMeta}` : ''} Morosos)`}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+      {/* MODAL DE ASIGNACIÓN ALEATORIA POR TRABAJADOR SEGÚN META */}
+      {showRandomModal && (() => {
+        const sinAsignarCount = morosos.filter((m) => !ccConfig.asignaciones[m.identidad]).length;
+        const totalCupoSeleccionado = analistasVisibles
+          .filter((a) => randomSelectedUsers.has(a.usuario))
+          .reduce((acc, a) => {
+            const meta = ccConfig.metas[a.usuario]?.llamadasDiarias ?? 30;
+            const ya = getConteoAsignadosAnalista(a.usuario);
+            return acc + Math.max(0, meta - ya);
+          }, 0);
+        const totalAAsignar = Math.min(sinAsignarCount, totalCupoSeleccionado);
+
+        return (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+            <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-2xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden">
+              <div className="px-6 py-4 bg-gradient-to-r from-indigo-700 to-purple-700 text-white flex items-center justify-between shrink-0">
+                <div>
+                  <h3 className="text-base font-black flex items-center gap-2">
+                    <Shuffle className="w-5 h-5" /> Asignación Aleatoria según Meta
+                  </h3>
+                  <p className="text-xs text-indigo-100 mt-0.5">
+                    Selecciona a qué trabajadores asignar morosos al azar hasta completar su meta mensual ({sinAsignarCount} sin asignar disponibles).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowRandomModal(false)}
+                  className="p-1.5 rounded-lg hover:bg-white/10"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="px-6 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs shrink-0">
+                <span className="font-bold text-slate-600">
+                  Trabajadores seleccionados: <strong className="text-indigo-700">{randomSelectedUsers.size}</strong> de {analistasVisibles.length}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const conCupo = analistasVisibles
+                        .filter((a) => (ccConfig.metas[a.usuario]?.llamadasDiarias ?? 30) > getConteoAsignadosAnalista(a.usuario))
+                        .map((a) => a.usuario);
+                      setRandomSelectedUsers(new Set(conCupo));
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold border border-indigo-200"
+                  >
+                    Todos con cupo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRandomSelectedUsers(new Set())}
+                    className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 text-slate-600 font-bold border border-slate-200"
+                  >
+                    Limpiar
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+                {analistasVisibles.map((a) => {
+                  const meta = ccConfig.metas[a.usuario]?.llamadasDiarias ?? 30;
+                  const ya = getConteoAsignadosAnalista(a.usuario);
+                  const cupo = Math.max(0, meta - ya);
+                  const checked = randomSelectedUsers.has(a.usuario);
+
+                  return (
+                    <label
+                      key={a.id}
+                      className={`px-6 py-3 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                        cupo === 0 ? 'opacity-60 bg-slate-50/70' : checked ? 'bg-indigo-50/50 hover:bg-indigo-50' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={cupo === 0}
+                          onChange={() => {
+                            setRandomSelectedUsers((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(a.usuario)) next.delete(a.usuario);
+                              else next.add(a.usuario);
+                              return next;
+                            });
+                          }}
+                          className="w-4 h-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-800 text-xs truncate">{a.nombre}</div>
+                          <div className="text-[10px] font-mono text-slate-500">@{a.usuario} • {a.rol}</div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0 text-[11px]">
+                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-mono font-bold">
+                          Meta: {meta}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg bg-purple-50 text-purple-700 font-mono font-bold">
+                          Tiene: {ya}
+                        </span>
+                        {cupo > 0 ? (
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-mono font-black">
+                            +{cupo} a asignar
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-600 font-bold">
+                            Meta completa
+                          </span>
+                        )}
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+
+              <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+                <div className="text-xs text-slate-600">
+                  Se asignarán <strong className="text-indigo-700">{totalAAsignar}</strong> morosos aleatorios (sin repetir).
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowRandomModal(false)}
+                    className="px-4 py-2 border border-slate-300 bg-white text-slate-700 rounded-xl text-xs font-bold hover:bg-slate-100"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={ejecutarAsignacionAleatoria}
+                    disabled={savingConfig || totalAAsignar === 0}
+                    className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-sm"
+                  >
+                    <Shuffle className="w-4 h-4" />
+                    {savingConfig ? 'Asignando...' : `Asignar ${totalAAsignar} Aleatorios`}
                   </button>
                 </div>
               </div>
