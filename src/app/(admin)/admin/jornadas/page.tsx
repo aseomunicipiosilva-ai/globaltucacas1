@@ -327,8 +327,8 @@ export default function JornadasPage() {
     [diasDelMesConActividad]
   );
 
-  const metaComerciosMes = useMemo(
-    () => diasDelMesConActividad.reduce((acc, d) => acc + (Number(d.metaComercios) || 0), 0),
+  const diasConAnalistaMes = useMemo(
+    () => diasDelMesConActividad.filter((d) => d.analistas && d.analistas.length > 0),
     [diasDelMesConActividad]
   );
 
@@ -340,7 +340,7 @@ export default function JornadasPage() {
 
   const exportarCSV = () => {
     const rows = [
-      ['Semana', 'Fecha', 'Día', 'Actividad / Sector', 'Analistas Asignados', 'Meta Comercios', 'Notas'].join(';')
+      ['Semana', 'Fecha', 'Día', 'Actividad', 'Sector', 'Analistas Asignados', 'Notas'].join(';')
     ];
     semanas.forEach((sem) => {
       sem.days.forEach((iso, idx) => {
@@ -350,9 +350,9 @@ export default function JornadasPage() {
           `"${sem.label}"`,
           `"${iso}"`,
           `"${DIAS_HEADER[idx]}"`,
-          `"${d?.actividad || ''}"`,
+          `"${inferTipoActividad(d) || ''}"`,
+          `"${d?.sector || d?.actividad || ''}"`,
           `"${(d?.analistas || []).join(', ') || 'SIN ASIGNAR'}"`,
-          d?.metaComercios || 0,
           `"${(d?.notas || '').replace(/"/g, '""')}"`
         ].join(';'));
       });
@@ -510,11 +510,11 @@ export default function JornadasPage() {
 
         <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-4 flex items-center gap-4">
           <div className="bg-blue-100 p-3 rounded-xl text-blue-700">
-            <Target className="w-6 h-6" />
+            <CheckCircle2 className="w-6 h-6" />
           </div>
           <div>
-            <p className="text-xs font-bold text-slate-500 uppercase">Meta Comercios del Mes</p>
-            <p className="text-2xl font-black text-slate-800">{metaComerciosMes}</p>
+            <p className="text-xs font-bold text-slate-500 uppercase">Días con Analista Asignado</p>
+            <p className="text-2xl font-black text-emerald-700">{diasConAnalistaMes.length}</p>
           </div>
         </div>
       </div>
@@ -653,12 +653,6 @@ export default function JornadasPage() {
                                       <UserPlus className="w-3 h-3" /> Sin analista
                                     </span>
                                   )}
-
-                                  {(dia?.metaComercios || 0) > 0 && (
-                                    <span className="text-[9px] text-slate-400 font-semibold">
-                                      Meta: {dia.metaComercios} comercios
-                                    </span>
-                                  )}
                                 </div>
                               )}
                             </div>
@@ -735,27 +729,15 @@ export default function JornadasPage() {
 
               <div>
                 <label className="block text-xs font-extrabold uppercase text-slate-600 mb-1.5">
-                  Sector / Ubicación (Opcional)
+                  Sector
                 </label>
                 <input
                   type="text"
                   value={editSector}
                   onChange={(e) => setEditSector(e.target.value)}
-                  placeholder="Ej. CASCO CENTRAL, BOCA DE AROA, AV HUGO CHAVEZ..."
+                  placeholder="Escriba el sector manualmente..."
                   className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-800 uppercase focus:outline-none focus:border-emerald-600"
                 />
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {['PUNTO INFORMATIVO', 'CASCO CENTRAL', 'BOCA DE AROA', 'AV HUGO CHAVEZ / AV LIBERTADOR', 'MORON CORO'].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setEditSector(preset)}
-                      className="text-[10px] font-bold px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-800 border border-slate-200 transition-colors"
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
               </div>
 
               <div>
@@ -807,31 +789,17 @@ export default function JornadasPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-extrabold uppercase text-slate-600 mb-1">
-                    Meta Comercios (Opcional)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={editMeta}
-                    onChange={(e) => setEditMeta(parseInt(e.target.value) || 0)}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono font-bold text-slate-800 focus:outline-none focus:border-emerald-600"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-extrabold uppercase text-slate-600 mb-1">
-                    Notas / Observaciones
-                  </label>
-                  <input
-                    type="text"
-                    value={editNotas}
-                    onChange={(e) => setEditNotas(e.target.value)}
-                    placeholder="Punto de encuentro, hora..."
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-700 focus:outline-none focus:border-emerald-600"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-extrabold uppercase text-slate-600 mb-1">
+                  Notas / Observaciones (Opcional)
+                </label>
+                <input
+                  type="text"
+                  value={editNotas}
+                  onChange={(e) => setEditNotas(e.target.value)}
+                  placeholder="Punto de encuentro, hora..."
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-700 focus:outline-none focus:border-emerald-600"
+                />
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
