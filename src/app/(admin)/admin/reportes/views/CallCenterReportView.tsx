@@ -600,31 +600,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         });
       });
 
-      // Incluir pagos confirmados en llamada registrada si aún no figuran conciliados NI rechazados en pagos_reportados
-      let pagosConfirmadosCallExtra = 0;
-      callsA.forEach((l) => {
-        let p: any = {};
-        try { p = typeof l.notas === 'string' ? JSON.parse(l.notas) : (l.notas || {}); } catch {}
-        const k = (l.identidad || '').trim().toUpperCase();
-        const mCall = Number(l.monto) || 0;
-        if (p.logro_pago === true && mCall > 0 && !idsPagadosDb.has(k) && !idsRechazadosDb.has(k)) {
-          recaudadoBs += mCall;
-          idsPagadosDb.add(k);
-          pagosConfirmadosCallExtra++;
-          pagosEnRango.push({
-            fecha: l.fecha || (l.created_at ? l.created_at.split('T')[0] : '—'),
-            analista: a.nombre,
-            identidad: l.identidad || '—',
-            contribuyente: l.contribuyente || '—',
-            tipo: p.metodo_pago || 'Reportado en Llamada',
-            banco: 'Call Center',
-            referencia: l.referencia || '—',
-            monto: mCall,
-            origen: 'Confirmado en Llamada',
-          });
-        }
-      });
-
+      // Solo suman a la meta los pagos realmente conciliados y aprobados (Aprobado / Con Diferencia)
       resumenes.push({
         usuario: a.usuario,
         nombre: a.nombre,
@@ -637,7 +613,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         morososAsignados: morososA.length,
         deudaCarteraBs,
         recaudadoBs,
-        cantidadPagosRecaudados: pagosAprobadosCount + pagosConfirmadosCallExtra,
+        cantidadPagosRecaudados: pagosAprobadosCount,
         usuariosPagaron: idsPagadosDb.size,
       });
     });
@@ -794,8 +770,8 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
   });
 
   const idsPagadosMesAnalista = new Set<string>();
-  const idsRechazadosMesAnalista = new Set<string>();
   pagosAprobados.forEach((p: any) => {
+    if (p.estado === 'Rechazado') return;
     const pId = (p.identidad || '').trim().toUpperCase();
     const fLlam = primeraLlamadaMesAnalista[pId];
     if (!fLlam) return;
@@ -805,22 +781,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
     if (!fBase.startsWith(mesPrefix)) return;
     const fPago = (det.fecha_transaccion || p.created_at || '').toString().slice(0, 10);
     if (fPago && fPago < fLlam) return;
-    if (p.estado === 'Rechazado') {
-      idsRechazadosMesAnalista.add(pId);
-      return;
-    }
     idsPagadosMesAnalista.add(pId);
-  });
-  llamadasMesAnalista.forEach((l: any) => {
-    try {
-      const p = typeof l.notas === 'string' ? JSON.parse(l.notas) : (l.notas || {});
-      if (p.logro_pago === true) {
-        const k = (l.identidad || '').trim().toUpperCase() || String(l.id);
-        if (!idsRechazadosMesAnalista.has(k)) {
-          idsPagadosMesAnalista.add(k);
-        }
-      }
-    } catch {}
   });
 
   const pagosHoy = idsPagadosMesAnalista.size;

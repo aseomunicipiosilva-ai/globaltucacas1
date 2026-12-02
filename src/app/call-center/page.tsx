@@ -433,8 +433,8 @@ export default function CallCenterOperadorPage() {
 
       let recMes = 0;
       const idsYaContadosEnPagos = new Set<string>();
-      const idsRechazadosPostLlamada = new Set<string>();
       pagosMes.forEach((p: any) => {
+        if (p.estado === 'Rechazado') return;
         const pId = (p.identidad || '').trim().toUpperCase();
         const fechaLlamada = primeraLlamadaPorId[pId];
         if (!fechaLlamada) return; // Sin llamada registrada por este operador -> NO suma a su meta
@@ -444,24 +444,10 @@ export default function CallCenterOperadorPage() {
         const fechaPago = (det.fecha_transaccion || p.created_at || '').toString().slice(0, 10);
         if (fechaPago && fechaPago < fechaLlamada) return; // Pago fue ANTES de la llamada -> NO suma
 
-        if (p.estado === 'Rechazado') {
-          idsRechazadosPostLlamada.add(pId);
-          return;
-        }
-
+        // Solo suman pagos conciliados y aprobados (Aprobado / Con Diferencia)
         const mConc = parseFloat(det.monto_conciliado);
         recMes += !isNaN(mConc) && mConc > 0 ? mConc : (parseFloat(p.monto || '0') || 0);
         idsYaContadosEnPagos.add(pId);
-      });
-
-      // Incluir pagos confirmados en llamada registrada si aún no figuran conciliados NI rechazados en pagos_reportados
-      propias.forEach((l) => {
-        const fLlam = (l.fecha || l.created_at || '').slice(0, 7);
-        const k = (l.identidad || '').trim().toUpperCase();
-        if (fLlam === monthPrefix && l.notasParsed.logro_pago === true && !idsYaContadosEnPagos.has(k) && !idsRechazadosPostLlamada.has(k)) {
-          recMes += Number(l.monto) || 0;
-          idsYaContadosEnPagos.add(k);
-        }
       });
 
       setUsuariosPagaronMes(idsYaContadosEnPagos.size);
