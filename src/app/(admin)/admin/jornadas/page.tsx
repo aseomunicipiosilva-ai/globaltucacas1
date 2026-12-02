@@ -439,7 +439,7 @@ export default function JornadasPage() {
   const [repCierre, setRepCierre] = useState('');
   const [nuevoUsuarioTxt, setNuevoUsuarioTxt] = useState('');
   const [busquedaContrib, setBusquedaContrib] = useState('');
-  const [resultadosContrib, setResultadosContrib] = useState<{ id: number; razon_social: string; rif: string }[]>([]);
+  const [resultadosContrib, setResultadosContrib] = useState<{ id: string | number; contribuyente: string; identidad: string; sector?: string }[]>([]);
   const [buscandoContrib, setBuscandoContrib] = useState(false);
   const [copiadoOk, setCopiadoOk] = useState(false);
 
@@ -580,11 +580,18 @@ export default function JornadasPage() {
       setBuscandoContrib(true);
       try {
         const { data } = await supabase
-          .from('contribuyentes')
-          .select('id, razon_social, rif')
-          .or(`razon_social.ilike.%${q}%,rif.ilike.%${q}%`)
-          .limit(8);
-        setResultadosContrib((data as any[]) || []);
+          .from('inmuebles')
+          .select('id, contribuyente, identidad, sector')
+          .or(`contribuyente.ilike.%${q}%,identidad.ilike.%${q}%`)
+          .limit(20);
+        const vistos = new Set<string>();
+        const unicos = ((data as any[]) || []).filter((row) => {
+          const k = `${String(row.identidad || '').trim().toUpperCase()}|${String(row.contribuyente || '').trim().toUpperCase()}`;
+          if (!row.contribuyente || vistos.has(k)) return false;
+          vistos.add(k);
+          return true;
+        }).slice(0, 10);
+        setResultadosContrib(unicos);
       } catch {
         setResultadosContrib([]);
       } finally {
@@ -1437,14 +1444,17 @@ export default function JornadasPage() {
                           key={c.id}
                           type="button"
                           onClick={() => {
-                            agregarUsuarioAReporte(c.razon_social);
+                            agregarUsuarioAReporte(c.contribuyente);
                             setBusquedaContrib('');
                             setResultadosContrib([]);
                           }}
                           className="w-full px-3 py-2 text-left hover:bg-emerald-50 flex items-center justify-between gap-2 text-xs"
                         >
-                          <span className="font-bold text-slate-800 truncate">{c.razon_social}</span>
-                          <span className="text-[10px] font-mono text-slate-500 shrink-0">{c.rif}</span>
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-800 truncate">{c.contribuyente}</div>
+                            {c.sector && <div className="text-[10px] text-slate-400 truncate">{c.sector}</div>}
+                          </div>
+                          <span className="text-[10px] font-mono text-slate-500 shrink-0">{c.identidad}</span>
                         </button>
                       ))}
                     </div>
