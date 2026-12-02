@@ -174,62 +174,31 @@ export default function CajaPage() {
   
   const currentBcvRate = customBcvRate && !isNaN(parseFloat(customBcvRate)) ? parseFloat(customBcvRate) : tcmmv;
 
-  const getPendingMontoForRecibo = (ref: string) => {
-    let montoPend = 0;
-    pagosPendientes.forEach((p: any) => {
-      let det: any = {};
-      try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch (e) {}
-      const refs: string[] = det.recibos || [];
-      if (refs.includes(ref)) {
-        const montoPago = parseFloat(String(p.monto || '0').replace(/[^0-9.]/g, '')) || 0;
-        if (refs.length > 0) montoPend += (montoPago / refs.length);
-      }
-    });
-    return montoPend;
-  };
-
-  const isItemPending = (ref: string) => {
-    const f = recibos.find((r: any) => r.referencia === ref);
-    if (!f) return false;
-    if (f.estado === 'Por Verificar' || f.estado === 'Pagado') return true;
-    const montoPendiente = parseFloat(getReciboMonto(f) || '0');
-    if (montoPendiente <= 0.01) return true;
-    // Si tiene algún pago Por Verificar asociado, considerarlo pendiente/bloqueado
-    const hasPagoPendiente = pagosPendientes.some((p: any) => {
-      let det: any = {};
-      try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch (e) {}
-      const refs: string[] = det.recibos || [];
-      return refs.includes(ref);
-    });
-    if (hasPagoPendiente) return true;
-    return false;
-  };
-
-  const getReciboMonto = (r: any) => {
+  const getReciboBaseBruto = (r: any): number => {
     if (!foundUser) {
-      return String(parseFloat(String(r.monto || '0').replace(/[^\d.]/g, '')) || 0);
+      return parseFloat(String(r?.monto || '0').replace(/[^\d.]/g, '')) || 0;
     }
 
-    const tasaActual = (customBcvRate && !isNaN(parseFloat(customBcvRate))) 
-        ? parseFloat(customBcvRate) 
-        : (tcmmv || 0);
+    const tasaActual = (customBcvRate && !isNaN(parseFloat(customBcvRate)))
+      ? parseFloat(customBcvRate)
+      : (tcmmv || 0);
 
     const userInms = inmuebles.filter((i: any) =>
-      (i.identidad || '').replace(/-/g,'').toUpperCase() === (foundUser.Identidad || '').replace(/-/g,'').toUpperCase() &&
+      (i.identidad || '').replace(/-/g, '').toUpperCase() === (foundUser.Identidad || '').replace(/-/g, '').toUpperCase() &&
       i.estado !== 'Eliminado'
     );
 
-    let baseMonto = parseFloat(String(r.monto || '0').replace(/[^\d.]/g, '')) || 0;
+    let baseMonto = parseFloat(String(r?.monto || '0').replace(/[^\d.]/g, '')) || 0;
 
     // Verificar si tiene ajuste mensual específico (ej. Inmueble desocupado)
-    const ajuste = facturasAjustes[r.referencia];
+    const ajuste = facturasAjustes[r?.referencia];
     if (ajuste) {
       if (ajuste.mmv_mes && ajuste.mmv_mes > 0 && tasaActual > 0) {
         baseMonto = parseFloat((ajuste.mmv_mes * tasaActual).toFixed(2));
       } else if (ajuste.monto) {
         baseMonto = parseFloat(ajuste.monto);
       }
-    } else if (r.referencia?.startsWith('CM-') && r.estado !== 'Abonado' && tasaActual > 0) {
+    } else if (r?.referencia?.startsWith('CM-') && r?.estado !== 'Abonado' && tasaActual > 0) {
       let targetInms = userInms.filter((inm: any) => {
         const inmName = (inm.inmueble || '').toLowerCase();
         const isGeneric = inmName.startsWith('inmueble') || inmName.startsWith('local');
@@ -243,25 +212,84 @@ export default function CajaPage() {
       let monthlyMMV = 0;
       targetInms.forEach((inm: any) => {
         const cant = parseFloat(inm.cant_inmuebles || 1);
-        const mmv  = parseFloat(inm.mmv_mes || 0);
+        const mmv = parseFloat(inm.mmv_mes || 0);
         if (mmv > 0) monthlyMMV += cant * mmv;
       });
       if (monthlyMMV > 0) {
         baseMonto = monthlyMMV * tasaActual;
       }
     }
+    return baseMonto;
+  };
 
-    // Descontar abonos ya aprobados para este recibo
-    let totalAbonado = 0;
-    pagosAprobados.forEach((p: any) => {
+  // Distribución FIFO de pagos/abonos sobre los recibos asociados (más antiguo primero, nunca 50/50)
+  const getMontoAsignadoFIFO = (pagosList: any[], targetRef: string): number => {
+    const capacidades: Record<string, number> = {};
+    recibos.forEach((rec: any) => {
+      capacidades[rec.referencia] = getReciboBaseBruto(rec);
+    });
+
+    let acumuladoTarget = 0;
+    const pagosOrdenados = [...pagosList].sort((a, b) =>
+      String(a.created_at || '').localeCompare(String(b.created_at || ''))
+    );
+
+    pagosOrdenados.forEach((p: any) => {
       let det: any = {};
       try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch (e) {}
-      const refs: string[] = det.recibos || [];
-      if (refs.includes(r.referencia)) {
-        const montoPago = parseFloat(String(p.monto || '0').replace(/[^0-9.]/g, '')) || 0;
-        if (refs.length > 0) totalAbonado += (montoPago / refs.length);
-      }
+      const refs: string[] = Array.isArray(det.recibos) ? det.recibos : [];
+      if (!refs.includes(targetRef) || refs.length === 0) return;
+
+      const montoPago = parseFloat(String(p.monto || '0').replace(/[^0-9.]/g, '')) || 0;
+      if (montoPago <= 0) return;
+
+      const orderedRefs = [...refs].sort((a, b) => {
+        const fa = recibos.find((x: any) => x.referencia === a);
+        const fb = recibos.find((x: any) => x.referencia === b);
+        return (fa?.emision || a).localeCompare(fb?.emision || b);
+      });
+
+      let disponible = montoPago;
+      orderedRefs.forEach((refItem, idx) => {
+        if (disponible <= 0.005) return;
+        const capActual = capacidades[refItem] !== undefined ? capacidades[refItem] : 0;
+        let aplicar = 0;
+        if (capActual > 0) {
+          aplicar = idx === orderedRefs.length - 1 ? Math.min(disponible, capActual) : Math.min(disponible, capActual);
+          capacidades[refItem] = Math.max(0, capActual - aplicar);
+        } else if (idx === orderedRefs.length - 1 && !recibos.some((x: any) => x.referencia === refItem)) {
+          aplicar = disponible;
+        }
+        if (refItem === targetRef) {
+          acumuladoTarget += aplicar;
+        }
+        disponible = Math.max(0, disponible - aplicar);
+      });
     });
+
+    return acumuladoTarget;
+  };
+
+  const getPendingMontoForRecibo = (ref: string) => {
+    return getMontoAsignadoFIFO(pagosPendientes, ref);
+  };
+
+  const isItemPending = (ref: string) => {
+    const f = recibos.find((r: any) => r.referencia === ref);
+    if (!f) return false;
+    if (f.estado === 'Por Verificar' || f.estado === 'Pagado') return true;
+    const montoPendiente = parseFloat(getReciboMonto(f) || '0');
+    if (montoPendiente <= 0.01) return true;
+    // Bloquear solo si tiene monto efectivamente aplicado de un pago Por Verificar
+    if (getPendingMontoForRecibo(ref) > 0.01) return true;
+    return false;
+  };
+
+  const getReciboMonto = (r: any) => {
+    let baseMonto = getReciboBaseBruto(r);
+
+    // Descontar abonos ya aprobados (en orden FIFO) solo si el recibo aún no fue rebajado a 'Abonado'
+    const totalAbonado = r.estado === 'Abonado' ? 0 : getMontoAsignadoFIFO(pagosAprobados, r.referencia);
 
     if (totalAbonado > 0) {
       baseMonto = Math.max(0, baseMonto - totalAbonado);
@@ -269,17 +297,8 @@ export default function CajaPage() {
       baseMonto = parseFloat(String(r.monto || '0').replace(/[^\d.]/g, '')) || 0;
     }
 
-    // Descontar pagos pendientes de verificación
-    let montoPendiente = 0;
-    pagosPendientes.forEach((p: any) => {
-      let det: any = {};
-      try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch (e) {}
-      const refs: string[] = det.recibos || [];
-      if (refs.includes(r.referencia)) {
-        const montoPago = parseFloat(String(p.monto || '0').replace(/[^0-9.]/g, '')) || 0;
-        if (refs.length > 0) montoPendiente += (montoPago / refs.length);
-      }
-    });
+    // Descontar pagos pendientes de verificación (en orden FIFO)
+    const montoPendiente = getMontoAsignadoFIFO(pagosPendientes, r.referencia);
 
     return String(Math.max(0, baseMonto - montoPendiente).toFixed(2));
   };
@@ -312,17 +331,7 @@ export default function CajaPage() {
       if (monthlyMMV > 0) originalMonto = monthlyMMV * tasaActual;
     }
 
-    let totalAbonado = 0;
-    pagosAprobados.forEach((p: any) => {
-      let det: any = {};
-      try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch (e) {}
-      const refs: string[] = det.recibos || [];
-      if (refs.includes(r.referencia)) {
-        const montoPago = parseFloat(String(p.monto || '0').replace(/[^0-9.]/g, '')) || 0;
-        if (refs.length > 0) totalAbonado += (montoPago / refs.length);
-      }
-    });
-
+    const totalAbonado = r.estado === 'Abonado' ? 0 : getMontoAsignadoFIFO(pagosAprobados, r.referencia);
     const esAbono = totalAbonado > 0 || r.estado === 'Abonado';
     const montoAbonado = totalAbonado > 0 ? totalAbonado : Math.max(0, originalMonto - (parseFloat(String(r.monto || '0').replace(/[^\d.]/g, '')) || 0));
     const restante = parseFloat(getReciboMonto(r));
