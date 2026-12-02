@@ -1323,11 +1323,23 @@ export default function ConciliacionPage() {
   const onSuccess = () => { cerrar(); fetchPagos(); };
 
   const eliminarPago = async (pago: Pago) => {
-    if (!window.confirm(`¿Está seguro de eliminar el pago con referencia ${pago.referencia || 'S/N'} por Bs. ${pago.monto || '0'}? Esta acción no se puede deshacer.`)) return;
+    if (!window.confirm(`¿Está seguro de eliminar el pago con referencia ${pago.referencia || 'S/N'} por Bs. ${pago.monto || '0'}? Los recibos asociados volverán a estado Pendiente. Esta acción no se puede deshacer.`)) return;
     try {
+      const det = parseDetalles(pago.detalles);
+      const recibos: string[] = Array.isArray(det.recibos) ? det.recibos : [];
+      if (recibos.length > 0) {
+        await supabase.from('facturas').update({ estado: 'Pendiente' }).in('referencia', recibos);
+      }
+      if (Array.isArray(det.cuotas) && det.cuotas.length > 0) {
+        await supabase.from('convenios_cuotas').update({ estado: 'Pendiente' }).in('id', det.cuotas.map((c: any) => typeof c === 'object' ? c.id : c));
+      }
+      if (Array.isArray(det.servicios) && det.servicios.length > 0) {
+        await supabase.from('servicios_especiales').update({ estado: 'Pendiente' }).in('referencia', det.servicios.map((s: any) => typeof s === 'string' ? s : s.referencia));
+      }
+
       const { error } = await supabase.from('pagos_reportados').delete().eq('id', pago.id);
       if (error) alert('Error al eliminar: ' + error.message);
-      else { alert('Pago eliminado correctamente.'); fetchPagos(); }
+      else { alert('Pago eliminado correctamente y recibos devueltos a Pendiente.'); fetchPagos(); }
     } catch(e) {
       alert('Error de conexión.');
     }

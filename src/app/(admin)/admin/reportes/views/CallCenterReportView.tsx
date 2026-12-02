@@ -172,7 +172,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         fetchAll('facturas', 'identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado'])),
         fetchAll('inmuebles', 'identidad, telefono, contribuyente'),
         fetchAll('pagos_reportados', 'id, identidad, monto, banco, referencia, tipo, estado, created_at, detalles', (q) =>
-          q.in('estado', ['Aprobado', 'Con Diferencia'])
+          q.in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado'])
         ),
       ]);
 
@@ -481,14 +481,21 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
 
       let recaudadoBs = 0;
       const idsPagadosDb = new Set<string>();
+      const idsRechazadosDb = new Set<string>();
+      let pagosAprobadosCount = 0;
       pagosA.forEach((p) => {
+        const pId = (p.identidad || '').trim().toUpperCase();
+        if (p.estado === 'Rechazado') {
+          idsRechazadosDb.add(pId);
+          return;
+        }
         let det: any = {};
         try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch {}
         const mConc = parseFloat(det.monto_conciliado);
         const montoReal = !isNaN(mConc) && mConc > 0 ? mConc : (parseFloat(p.monto || '0') || 0);
         recaudadoBs += montoReal;
-        const pId = (p.identidad || '').trim().toUpperCase();
         idsPagadosDb.add(pId);
+        pagosAprobadosCount++;
         const fechaPago = (det.fecha_transaccion || p.created_at || '').toString().split('T')[0];
         pagosEnRango.push({
           fecha: fechaPago || '—',
@@ -503,14 +510,14 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         });
       });
 
-      // Incluir pagos confirmados en llamada registrada si aún no figuran conciliados en pagos_reportados
+      // Incluir pagos confirmados en llamada registrada si aún no figuran conciliados NI rechazados en pagos_reportados
       let pagosConfirmadosCallExtra = 0;
       callsA.forEach((l) => {
         let p: any = {};
         try { p = typeof l.notas === 'string' ? JSON.parse(l.notas) : (l.notas || {}); } catch {}
         const k = (l.identidad || '').trim().toUpperCase();
         const mCall = Number(l.monto) || 0;
-        if (p.logro_pago === true && mCall > 0 && !idsPagadosDb.has(k)) {
+        if (p.logro_pago === true && mCall > 0 && !idsPagadosDb.has(k) && !idsRechazadosDb.has(k)) {
           recaudadoBs += mCall;
           idsPagadosDb.add(k);
           pagosConfirmadosCallExtra++;
@@ -540,7 +547,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         morososAsignados: morososA.length,
         deudaCarteraBs,
         recaudadoBs,
-        cantidadPagosRecaudados: pagosA.length + pagosConfirmadosCallExtra,
+        cantidadPagosRecaudados: pagosAprobadosCount + pagosConfirmadosCallExtra,
         usuariosPagaron: idsPagadosDb.size,
       });
     });
@@ -697,6 +704,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
   });
 
   const idsPagadosMesAnalista = new Set<string>();
+  const idsRechazadosMesAnalista = new Set<string>();
   pagosAprobados.forEach((p: any) => {
     const pId = (p.identidad || '').trim().toUpperCase();
     const fLlam = primeraLlamadaMesAnalista[pId];
@@ -707,6 +715,10 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
     if (!fBase.startsWith(mesPrefix)) return;
     const fPago = (det.fecha_transaccion || p.created_at || '').toString().slice(0, 10);
     if (fPago && fPago < fLlam) return;
+    if (p.estado === 'Rechazado') {
+      idsRechazadosMesAnalista.add(pId);
+      return;
+    }
     idsPagadosMesAnalista.add(pId);
   });
   llamadasMesAnalista.forEach((l: any) => {
@@ -714,7 +726,9 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
       const p = typeof l.notas === 'string' ? JSON.parse(l.notas) : (l.notas || {});
       if (p.logro_pago === true) {
         const k = (l.identidad || '').trim().toUpperCase() || String(l.id);
-        idsPagadosMesAnalista.add(k);
+        if (!idsRechazadosMesAnalista.has(k)) {
+          idsPagadosMesAnalista.add(k);
+        }
       }
     } catch {}
   });

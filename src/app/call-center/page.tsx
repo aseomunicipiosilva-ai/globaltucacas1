@@ -258,7 +258,7 @@ export default function CallCenterOperadorPage() {
         fetchAll('facturas', 'referencia, identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado'])),
         fetchAll('inmuebles', 'identidad, contribuyente, telefono, correo_electronico, direccion, sector, clasificacion, actividad_principal, cod_cont, inmueble, mmv_mes, saldo_favor_bs'),
         fetchAll('pagos_reportados', 'id, identidad, monto, estado, created_at, detalles', (q) =>
-          q.in('estado', ['Aprobado', 'Con Diferencia']).gte('created_at', `${monthPrefix}-01T00:00:00`)
+          q.in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado']).gte('created_at', `${monthPrefix}-01T00:00:00`)
         ),
         supabase.from('trabajadores').select('usuario, permisos').ilike('usuario', op.usuario).maybeSingle(),
       ]);
@@ -371,6 +371,7 @@ export default function CallCenterOperadorPage() {
 
       let recMes = 0;
       const idsYaContadosEnPagos = new Set<string>();
+      const idsRechazadosPostLlamada = new Set<string>();
       pagosMes.forEach((p: any) => {
         const pId = (p.identidad || '').trim().toUpperCase();
         const fechaLlamada = primeraLlamadaPorId[pId];
@@ -381,16 +382,21 @@ export default function CallCenterOperadorPage() {
         const fechaPago = (det.fecha_transaccion || p.created_at || '').toString().slice(0, 10);
         if (fechaPago && fechaPago < fechaLlamada) return; // Pago fue ANTES de la llamada -> NO suma
 
+        if (p.estado === 'Rechazado') {
+          idsRechazadosPostLlamada.add(pId);
+          return;
+        }
+
         const mConc = parseFloat(det.monto_conciliado);
         recMes += !isNaN(mConc) && mConc > 0 ? mConc : (parseFloat(p.monto || '0') || 0);
         idsYaContadosEnPagos.add(pId);
       });
 
-      // Incluir pagos confirmados en llamada registrada si aún no figuran conciliados en pagos_reportados
+      // Incluir pagos confirmados en llamada registrada si aún no figuran conciliados NI rechazados en pagos_reportados
       propias.forEach((l) => {
         const fLlam = (l.fecha || l.created_at || '').slice(0, 7);
         const k = (l.identidad || '').trim().toUpperCase();
-        if (fLlam === monthPrefix && l.notasParsed.logro_pago === true && !idsYaContadosEnPagos.has(k)) {
+        if (fLlam === monthPrefix && l.notasParsed.logro_pago === true && !idsYaContadosEnPagos.has(k) && !idsRechazadosPostLlamada.has(k)) {
           recMes += Number(l.monto) || 0;
           idsYaContadosEnPagos.add(k);
         }
