@@ -913,7 +913,7 @@ function ContribuyentesPageContent() {
         });
 
         viewConvenios.forEach((conv: any) => {
-          if (conv.estado === 'Solvente' || conv.estado === 'Pagado') return;
+          if (['Solvente', 'Pagado', 'Anulado', 'Liquidado', 'Condonado', 'Rechazado', 'Cancelado', 'Reversado'].includes(conv.estado)) return;
           const isContado = conv.frecuencia === 'Única' || conv.cuotas === '1' || conv.cuotas === 1;
           const totalBs = parseFloat(String(conv.monto_total || '0').replace(/[^\d.]/g, '')) || 0;
           const nCuotas = isContado ? 1 : (conv.cuotas === 'N/A' || !conv.cuotas ? 1 : (parseInt(String(conv.cuotas)) || 1));
@@ -3455,8 +3455,10 @@ function ContribuyentesPageContent() {
                   }
                 });
 
-                const conveniosConCuotas = viewConvenios.map((conv: any) => {
-                  const isSolvente = conv.estado === 'Solvente' || conv.estado === 'Pagado';
+                const conveniosConCuotas = viewConvenios
+                  .filter((conv: any) => !['Anulado', 'Rechazado', 'Cancelado', 'Reversado', 'Condonado'].includes(conv.estado))
+                  .map((conv: any) => {
+                  const isSolvente = conv.estado === 'Solvente' || conv.estado === 'Pagado' || conv.estado === 'Liquidado';
                   const isContado = conv.frecuencia === 'Única' || conv.cuotas === '1' || conv.cuotas === 1;
                   const totalBs = parseFloat(String(conv.monto_total || '0').replace(/[^\d.]/g, '')) || 0;
                   const nCuotas = isContado ? 1 : (conv.cuotas === 'N/A' || !conv.cuotas ? 1 : (parseInt(String(conv.cuotas)) || 1));
