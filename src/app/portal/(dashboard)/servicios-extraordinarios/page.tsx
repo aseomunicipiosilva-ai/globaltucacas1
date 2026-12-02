@@ -22,7 +22,6 @@ export default function ServiciosExtraordinariosPage() {
   const [detalles, setDetalles] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
-  const [tasaBcv, setTasaBcv] = useState<number>(0);
   const [servicios, setServicios] = useState<Servicio[]>([]);
   const [isLoadingServicios, setIsLoadingServicios] = useState(true);
 
@@ -46,28 +45,12 @@ export default function ServiciosExtraordinariosPage() {
   };
 
   useEffect(() => {
-    fetch('/api/bcv')
-      .then(res => res.json())
-      .then(data => { if (data?.tcmmv) setTasaBcv(data.tcmmv); })
-      .catch(() => {});
     cargarServicios();
   }, []);
 
-  let tarifaTCMV = 0;
-  if (distancia === 'menor') {
-    if (camion === '350') tarifaTCMV = 30;
-    if (camion === '600') tarifaTCMV = 50;
-    if (camion === '750') tarifaTCMV = 70;
-  } else if (distancia === 'mayor') {
-    if (camion === '350') tarifaTCMV = 40;
-    if (camion === '600') tarifaTCMV = 60;
-    if (camion === '750') tarifaTCMV = 80;
-  }
-  const costoTotalBs = (tarifaTCMV * tasaBcv);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (tarifaTCMV === 0) return;
+    if (!tipo || !camion || !distancia || !direccion.trim()) return;
     setIsSubmitting(true);
 
     const doc = localStorage.getItem('portal_doc') || '';
@@ -82,7 +65,7 @@ export default function ServiciosExtraordinariosPage() {
           identidad: doc,
           contribuyente: nombre,
           descripcion: `Recolección Especial: ${tipo} — Camión ${camion} — ${distancia === 'menor' ? 'Menos de 20 Km' : 'Más de 20 Km'} — ${direccion}`,
-          monto: costoTotalBs,
+          monto: 0,
           fecha: new Date().toISOString().split('T')[0],
           notas: detalles,
           estado: 'Pendiente',
@@ -141,11 +124,13 @@ export default function ServiciosExtraordinariosPage() {
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-1 shrink-0">
-                  <span className="font-bold text-slate-800 text-sm">
-                    Bs. {Number(s.monto || 0).toLocaleString('es-VE', {minimumFractionDigits:2, maximumFractionDigits:2})}
-                  </span>
+                  {Number(s.monto || 0) > 0 && (
+                    <span className="font-bold text-slate-800 text-sm">
+                      Bs. {Number(s.monto || 0).toLocaleString('es-VE', {minimumFractionDigits:2, maximumFractionDigits:2})}
+                    </span>
+                  )}
                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${estadoColor(s.estado)}`}>{s.estado}</span>
-                  {s.estado === 'Pendiente' && (
+                  {s.estado === 'Pendiente' && Number(s.monto || 0) > 0 && (
                     <Link href="/portal/pagos" className="text-[10px] text-emerald-600 hover:underline font-semibold">→ Ir a Pagar</Link>
                   )}
                 </div>
@@ -168,11 +153,7 @@ export default function ServiciosExtraordinariosPage() {
         <div className="bg-white rounded-lg border border-emerald-200 p-10 text-center shadow-sm">
           <CheckCircle2 className="w-16 h-16 text-emerald-500 mx-auto mb-4" />
           <h2 className="text-xl font-bold text-slate-800 mb-2">¡Solicitud Registrada!</h2>
-          <p className="text-slate-600 mb-2">Su solicitud fue enviada al equipo de Aseo Urbano.</p>
-          <p className="text-sm text-slate-500 bg-slate-50 p-4 rounded-lg inline-block border border-slate-100 mb-6">
-            El cargo de <strong>Bs. {costoTotalBs.toLocaleString('es-VE', {minimumFractionDigits:2, maximumFractionDigits:2})}</strong> aparecerá en su estado de cuenta.
-            Diríjase a <strong>PAGAR</strong> para cancelarlo.
-          </p>
+          <p className="text-slate-600 mb-6">Su solicitud de servicio especial fue enviada al equipo de Aseo Urbano para su evaluación y seguimiento.</p>
           <div>
             <button onClick={() => { setIsSuccess(false); setTipo(''); setCamion(''); setDistancia(''); setDireccion(''); setDetalles(''); }}
               className="px-6 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded font-medium transition-colors">
@@ -242,16 +223,8 @@ export default function ServiciosExtraordinariosPage() {
               </div>
             </div>
 
-            <div className="bg-slate-50 border border-slate-200 p-4 rounded-lg flex flex-col items-end">
-              <span className="text-sm font-medium text-slate-500">Cálculo de Tarifa (Tabla 3 Ordenanza)</span>
-              <div className="text-2xl font-black text-slate-800 mt-1">
-                {tarifaTCMV > 0 ? `Bs. ${costoTotalBs.toLocaleString('es-VE', {minimumFractionDigits:2, maximumFractionDigits:2})}` : '0.00 Bs'}
-              </div>
-              {tarifaTCMV > 0 && <span className="text-xs text-slate-400 mt-1">Equivalente a {tarifaTCMV} TCMV</span>}
-            </div>
-
             <div className="flex justify-end pt-2">
-              <button type="submit" disabled={isSubmitting || tarifaTCMV === 0}
+              <button type="submit" disabled={isSubmitting || !tipo || !camion || !distancia || !direccion.trim()}
                 className="flex items-center gap-2 bg-orange-600 hover:bg-orange-700 text-white px-6 py-2.5 rounded font-semibold text-sm disabled:opacity-50 transition-colors shadow-sm">
                 {isSubmitting ? 'Enviando...' : <><Send className="w-4 h-4" /> Enviar Solicitud</>}
               </button>

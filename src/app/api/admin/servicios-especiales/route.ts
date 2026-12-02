@@ -31,9 +31,11 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { tipo, identidad, contribuyente, descripcion, monto, fecha, notas, estado, referencia, origen } = body;
 
-    if (!identidad || !descripcion || !monto) {
+    if (!identidad || !descripcion) {
       return NextResponse.json({ error: 'Datos incompletos' }, { status: 400 });
     }
+
+    const montoNum = monto !== undefined && monto !== null && monto !== '' ? parseFloat(monto) : 0;
 
     const { data, error } = await supabase
       .from('servicios_especiales')
@@ -42,7 +44,7 @@ export async function POST(request: Request) {
         identidad,
         contribuyente,
         descripcion,
-        monto: parseFloat(monto),
+        monto: isNaN(montoNum) ? 0 : montoNum,
         fecha,
         notas: notas || '',
         estado: estado || 'Pendiente',

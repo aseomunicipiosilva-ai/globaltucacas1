@@ -24,7 +24,6 @@ export default function TalaYPodaPage() {
   
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
-  const [tasaBcv, setTasaBcv] = useState<number>(0);
   const [servicios, setServicios] = useState<Servicio[]>([]);
   const [isLoadingServicios, setIsLoadingServicios] = useState(true);
 
@@ -48,30 +47,12 @@ export default function TalaYPodaPage() {
   };
 
   useEffect(() => {
-    fetch('/api/bcv')
-      .then(res => res.json())
-      .then(data => { if (data?.tcmmv) setTasaBcv(data.tcmmv); })
-      .catch(() => {});
     cargarServicios();
   }, []);
 
-  let tarifaTCMV = 0;
-  if (tipoPermiso === 'tala_poda') {
-    if (altura === 'hasta_3') tarifaTCMV = 7 * cantidad;
-    else if (altura === '4_a_5') tarifaTCMV = 10 * cantidad;
-    else if (altura === 'mayor_5') tarifaTCMV = 15 * cantidad;
-  } else if (tipoPermiso === 'limpieza') {
-    tarifaTCMV = 10;
-  } else if (tipoPermiso === 'variables') {
-    tarifaTCMV = 20;
-  } else if (tipoPermiso === 'constancias') {
-    tarifaTCMV = 5;
-  }
-  const costoTotalBs = (tarifaTCMV * tasaBcv);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (tarifaTCMV === 0) return;
+    if (!direccion.trim()) return;
     setIsSubmitting(true);
 
     const doc = localStorage.getItem('portal_doc') || '';
@@ -94,7 +75,7 @@ export default function TalaYPodaPage() {
           identidad: doc,
           contribuyente: nombre,
           descripcion: desc,
-          monto: costoTotalBs,
+          monto: 0,
           fecha: new Date().toISOString().split('T')[0],
           notas: detalles,
           estado: 'Pendiente',
@@ -150,11 +131,13 @@ export default function TalaYPodaPage() {
                 </div>
                 
                 <div className="sm:text-right flex sm:flex-col items-center sm:items-end justify-between">
-                  <span className="text-lg font-black text-slate-900 flex items-baseline gap-1">
-                    {formatBs(s.monto)}
-                  </span>
+                  {Number(s.monto || 0) > 0 && (
+                    <span className="text-lg font-black text-slate-900 flex items-baseline gap-1">
+                      {formatBs(s.monto)}
+                    </span>
+                  )}
                   
-                  {(s.estado === 'Pendiente' || s.estado === 'Aprobado') && (
+                  {(s.estado === 'Pendiente' || s.estado === 'Aprobado') && Number(s.monto || 0) > 0 && (
                     <Link href="/portal/pagos" className="mt-2 text-xs font-semibold text-blue-600 hover:text-blue-800 underline">
                       Ir a Pagar
                     </Link>
@@ -201,7 +184,7 @@ export default function TalaYPodaPage() {
               <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
               <div>
                 <p className="font-semibold mb-1">Información Importante</p>
-                <p>Las tarifas aplicadas se calculan automáticamente según la ordenanza vigente. Asegúrese de especificar las dimensiones correctas.</p>
+                <p>Complete los datos para registrar su solicitud de permiso. El departamento de Ambiente evaluará su caso y se comunicará con usted.</p>
               </div>
             </div>
 
@@ -273,18 +256,10 @@ export default function TalaYPodaPage() {
               </div>
             </div>
 
-            <div className="bg-slate-50 p-6 rounded-lg border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-6">
-              <div>
-                <p className="text-sm font-bold text-slate-500 uppercase mb-1">Costo Estimado del Permiso</p>
-                <p className="text-3xl font-black text-slate-900">{formatBs(costoTotalBs)}</p>
-                <p className="text-xs text-slate-500 mt-1">
-                  Base cálculo: {tarifaTCMV} U.M.M.V. × Tasa BCV ({tasaBcv.toFixed(2)})
-                </p>
-              </div>
-
+            <div className="flex justify-end pt-2">
               <button 
                 type="submit" 
-                disabled={isSubmitting || tarifaTCMV === 0}
+                disabled={isSubmitting || !direccion.trim()}
                 className="w-full sm:w-auto px-8 py-3 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors font-bold flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {isSubmitting ? (
