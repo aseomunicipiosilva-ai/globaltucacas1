@@ -28,6 +28,7 @@ export default function CajaPage() {
   const [pagosAprobados, setPagosAprobados] = useState<any[]>([]);
   const [facturasAjustes, setFacturasAjustes] = useState<Record<string, any>>({});
   const [serviciosEsp, setServiciosEsp] = useState<any[]>([]);
+  const [callCenterOperador, setCallCenterOperador] = useState<{ usuario: string; fecha: string; meses?: number } | null>(null);
   const [talaPoda, setTalaPoda] = useState<any[]>([]);
   const [selectedTalaPoda, setSelectedTalaPoda] = useState<string[]>([]);
   
@@ -755,13 +756,44 @@ export default function CajaPage() {
         setSelectedRecibos([]);
       }
 
-      // Cargar servicios especiales pendientes
+      // Cargar servicios especiales pendientes (EXCLUYENDO registros internos de Call Center CALL-)
       const { data: servEsp } = await supabase
         .from('servicios_especiales')
         .select('*')
         .or(`identidad.eq.${user.Identidad},identidad.eq.${cleanFullDoc}`)
         .eq('estado', 'Pendiente');
-      setServiciosEsp((servEsp || []).filter((s: any) => s.tipo !== 'tala_poda'));
+      setServiciosEsp(
+        (servEsp || []).filter(
+          (s: any) =>
+            s.tipo !== 'tala_poda' &&
+            !String(s.referencia || '').toUpperCase().startsWith('CALL-') &&
+            !String(s.descripcion || '').toLowerCase().includes('call center')
+        )
+      );
+
+      // Verificar si este contribuyente tiene llamada registrada de Call Center para mostrar aviso de meta
+      try {
+        const { data: callRows } = await supabase
+          .from('servicios_especiales')
+          .select('creado_por, fecha, notas, created_at')
+          .or(`identidad.eq.${user.Identidad},identidad.eq.${cleanFullDoc}`)
+          .ilike('referencia', 'CALL-%')
+          .order('created_at', { ascending: false })
+          .limit(1);
+        if (callRows && callRows.length > 0 && callRows[0].creado_por) {
+          let notasCall: any = {};
+          try { notasCall = typeof callRows[0].notas === 'string' ? JSON.parse(callRows[0].notas) : (callRows[0].notas || {}); } catch {}
+          setCallCenterOperador({
+            usuario: callRows[0].creado_por,
+            fecha: callRows[0].fecha || '',
+            meses: notasCall.meses_a_pagar || undefined,
+          });
+        } else {
+          setCallCenterOperador(null);
+        }
+      } catch {
+        setCallCenterOperador(null);
+      }
 
       // Cargar servicios de tala y poda pendientes
       const { data: talaData } = await supabase
@@ -2590,6 +2622,31 @@ await supabase.from('documentos').insert([{
                       <span className="font-bold text-green-700">Bs. {formatBs(getServicioMonto(s))}</span>
                     </label>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {/* Aviso informativo de meta Call Center (solo informativo, sin alterar el cobro) */}
+            {callCenterOperador && (
+              <div className="bg-purple-50 border border-purple-300 rounded-xl px-4 py-3 flex items-center gap-3 text-xs text-purple-900 shadow-xs">
+                <span className="text-lg shrink-0">📞</span>
+                <div>
+                  <span className="font-bold">
+                    Este pago será abonado para la meta del usuario{' '}
+                    <span className="px-1.5 py-0.5 rounded bg-purple-200/80 text-purple-950 font-mono font-black">
+                      {callCenterOperador.usuario}
+                    </span>{' '}
+                    del Call Center.
+                  </span>
+                  {callCenterOperador.meses ? (
+                    <span className="block text-[11px] text-purple-700 mt-0.5">
+                      Gestión registrada el {callCenterOperador.fecha} • Compromiso acordado: {callCenterOperador.meses} mes(es).
+                    </span>
+                  ) : (
+                    <span className="block text-[11px] text-purple-700 mt-0.5">
+                      Llamada registrada el {callCenterOperador.fecha}.
+                    </span>
+                  )}
                 </div>
               </div>
             )}

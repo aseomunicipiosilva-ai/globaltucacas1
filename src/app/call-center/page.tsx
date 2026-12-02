@@ -146,6 +146,7 @@ export default function CallCenterOperadorPage() {
   const [contactoEfectivo, setContactoEfectivo] = useState(true);
   const [pagoLogrado, setPagoLogrado] = useState<'si' | 'no'>('si');
   const [metodoPagoCall, setMetodoPagoCall] = useState<'Transferencia' | 'Pago por Débito' | 'Transferencia Web'>('Transferencia');
+  const [mesesAPagar, setMesesAPagar] = useState<number>(1);
   const [montoPagado, setMontoPagado] = useState('');
   const [notaMotivo, setNotaMotivo] = useState('');
   const [fechaVolverLlamar, setFechaVolverLlamar] = useState('');
@@ -460,12 +461,20 @@ export default function CallCenterOperadorPage() {
     return MENSAJES_APOYO[new Date().getDate() % MENSAJES_APOYO.length];
   }, [pctMetaMes, pctLlamadasHoy]);
 
+  const calcularMontoPorMeses = (m: MorosoItem, cantMeses: number) => {
+    const recs = [...(m.recibos || [])].sort((a, b) => (a.emision || '').localeCompare(b.emision || ''));
+    if (recs.length === 0) return m.deudaTotal;
+    return recs.slice(0, cantMeses).reduce((s, r) => s + (Number(r.monto) || 0), 0);
+  };
+
   const abrirModalLlamada = (m: MorosoItem) => {
     setCallTarget(m);
     setContactoEfectivo(true);
     setPagoLogrado('si');
     setMetodoPagoCall('Transferencia');
-    setMontoPagado(m.deudaTotal.toFixed(2));
+    const maxMeses = Math.max(1, m.recibosPendientes || 1);
+    setMesesAPagar(maxMeses);
+    setMontoPagado(calcularMontoPorMeses(m, maxMeses).toFixed(2));
     setNotaMotivo('');
     // Sugerir mañana por defecto si elige "no pagó"
     const tomorrow = new Date(Date.now() + 86400000).toISOString().split('T')[0];
@@ -489,17 +498,20 @@ export default function CallCenterOperadorPage() {
     setSavingCall(true);
     try {
       const refCall = `CALL-${Date.now().toString().slice(-6)}`;
+      const montoPorMeses = parseFloat(montoPagado) || calcularMontoPorMeses(callTarget, mesesAPagar);
+
       const obsFinal = esPago
-        ? `[${metodoPagoCall}] ${notaMotivo.trim() || 'Contribuyente confirmó y realizó el pago.'}`
-        : notaMotivo.trim();
+        ? `[${metodoPagoCall} • ${mesesAPagar} mes(es)] ${notaMotivo.trim() || 'Contribuyente confirmó y realizó el pago.'}`
+        : `[Compromiso: ${mesesAPagar} mes(es) • ${fmtBs(montoPorMeses)}] ${notaMotivo.trim()}`;
 
       const payloadNotas = {
         subtipo: 'gestion_telefonica',
         contacto_efectivo: esPago ? true : contactoEfectivo,
         logro_pago: esPago,
         metodo_pago: esPago ? metodoPagoCall : '',
+        meses_a_pagar: mesesAPagar,
         telefono: callTarget.telefono === '—' ? '' : callTarget.telefono,
-        monto_compromiso: esPago ? (parseFloat(montoPagado) || callTarget.deudaTotal) : 0,
+        monto_compromiso: montoPorMeses,
         fecha_compromiso: !esPago ? fechaVolverLlamar : null,
         fecha_proximo_contacto: !esPago ? fechaVolverLlamar : null,
         motivo_no_pago: !esPago ? notaMotivo.trim() : '',
@@ -512,9 +524,9 @@ export default function CallCenterOperadorPage() {
         identidad: callTarget.identidad,
         contribuyente: callTarget.contribuyente,
         descripcion: esPago
-          ? `Call Center (${operador.usuario}): PAGÓ (${metodoPagoCall}) — ${notaMotivo.trim() || 'Cobro confirmado'}`
-          : `Call Center (${operador.usuario}): NO PAGÓ — Motivo: ${obsFinal} | Volver a llamar: ${fechaVolverLlamar}`,
-        monto: esPago ? (parseFloat(montoPagado) || callTarget.deudaTotal) : 0,
+          ? `Call Center (${operador.usuario}): PAGÓ (${metodoPagoCall}, ${mesesAPagar} mes/es) — ${notaMotivo.trim() || 'Cobro confirmado'}`
+          : `Call Center (${operador.usuario}): NO PAGÓ (${mesesAPagar} mes/es) — Motivo: ${notaMotivo.trim()} | Volver a llamar: ${fechaVolverLlamar}`,
+        monto: esPago ? montoPorMeses : 0,
         fecha: todayStr,
         notas: JSON.stringify(payloadNotas),
         estado: esPago ? 'Pagado' : 'Pendiente',
@@ -1126,6 +1138,56 @@ export default function CallCenterOperadorPage() {
             </div>
 
             <form onSubmit={handleRegistrarGestion} className="p-6 space-y-4">
+              {/* Selector de cuántos meses va a pagar el contribuyente */}
+              {callTarget.recibosPendientes > 0 && (
+                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-extrabold text-slate-700 uppercase">¿Cuántos meses va a pagar?</span>
+                    <span className="font-mono font-black text-emerald-700">
+                      {fmtBs(parseFloat(montoPagado) || calcularMontoPorMeses(callTarget, mesesAPagar))}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Array.from({ length: Math.min(callTarget.recibosPendientes, 12) }, (_, idx) => idx + 1).map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => {
+                          setMesesAPagar(n);
+                          setMontoPagado(calcularMontoPorMeses(callTarget, n).toFixed(2));
+                        }}
+                        className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all ${
+                          mesesAPagar === n
+                            ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        {n === callTarget.recibosPendientes ? `Todos (${n})` : `${n} ${n === 1 ? 'mes' : 'meses'}`}
+                      </button>
+                    ))}
+                    {callTarget.recibosPendientes > 12 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMesesAPagar(callTarget.recibosPendientes);
+                          setMontoPagado(calcularMontoPorMeses(callTarget, callTarget.recibosPendientes).toFixed(2));
+                        }}
+                        className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all ${
+                          mesesAPagar === callTarget.recibosPendientes
+                            ? 'bg-purple-700 text-white border-purple-700 shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        Todos ({callTarget.recibosPendientes})
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-slate-500">
+                    Este monto ({mesesAPagar} {mesesAPagar === 1 ? 'mes' : 'meses'}) es el que se acreditará a tu meta cuando el contribuyente realice el pago.
+                  </p>
+                </div>
+              )}
+
               {/* Pregunta principal: ¿Pagó o No pagó? */}
               <div>
                 <label className="block text-xs font-extrabold text-slate-700 uppercase mb-2">
