@@ -144,13 +144,40 @@ export default function SupervisorRutaPage() {
     'Av. Hugo Chávez',
     'Vías de Servicio'
   ] as const;
+  const TODAS_LAS_AVENIDAS = [
+    'Av. Principal',
+    'Av. Silva',
+    'Av. Libertador',
+    'Av. Hugo Chávez',
+    'Vías / Calles de Servicio',
+    'Carretera Nacional / Carretera 1'
+  ] as const;
+  const TODAS_LAS_RUTAS_LIBRES = Array.from(
+    new Set(
+      Object.values(CRONOGRAMA_SEMANAL)
+        .flat()
+        .map((r) => r.replace(/^[A-Za-zÁÉÍÓÚáéíóúñÑ]+\s*—\s*RUTA\s*#\d+:\s*/i, '').trim())
+    )
+  );
   const TURNOS_TRIMOTO = [
     { id: 'manana', label: 'Turno de la Mañana (7:00 am a 3:00 pm) — Diurno' },
     { id: 'tarde', label: 'Turno de la Tarde (2:00 pm a 9:00 pm) — Nocturno' }
   ] as const;
   const [turnoTrimoto, setTurnoTrimoto] = useState<string>(TURNOS_TRIMOTO[0].label);
   const [avenidaTrimoto, setAvenidaTrimoto] = useState<string>(AVENIDAS_OPERATIVAS[0]);
+  const [rutasMarcadasDia, setRutasMarcadasDia] = useState<string[]>([]);
   const [rutasDisponibles, setRutasDisponibles] = useState<any[]>([]);
+
+  const toggleRutaDia = (item: string) => {
+    setRutasMarcadasDia((prev) => {
+      const exists = prev.includes(item);
+      const next = exists ? prev.filter((x) => x !== item) : [...prev, item];
+      const txt = next.length > 0 ? `${tipoVehiculo} — ${next.join(' | ')}` : '';
+      setRuta(txt);
+      localStorage.setItem('supervisor_last_ruta', txt);
+      return next;
+    });
+  };
   const [tipoVehiculo, setTipoVehiculo] = useState<'Compactadora' | 'Trimoto' | 'Volteo' | 'Barrido' | 'Desmalezamiento' | 'Limpieza'>('Compactadora');
   const [unidad, setUnidad] = useState('');
   const [chofer, setChofer] = useState('');
@@ -1275,7 +1302,13 @@ export default function SupervisorRutaPage() {
                     key={item.id}
                     type="button"
                     onClick={() => {
+                      const prevTipo = tipoVehiculo;
                       setTipoVehiculo(item.id as any);
+                      if (prevTipo !== item.id) {
+                        setRutasMarcadasDia([]);
+                        setRuta('');
+                        localStorage.removeItem('supervisor_last_ruta');
+                      }
                       if (unidad && (unidad.includes('Compactadora') || unidad.includes('Trimoto') || unidad.includes('Volteo') || unidad.includes('Cuadrilla') || unidad.includes('Equipo'))) {
                         setUnidad(
                           item.id === 'Barrido' ? 'Cuadrilla Barrido #01' :
@@ -1440,45 +1473,11 @@ export default function SupervisorRutaPage() {
                     </button>
                   </div>
                 </div>
-              ) : (
+              ) : tipoVehiculo === 'Compactadora' ? (
                 <div className="mt-2.5 space-y-2.5 bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-                  {/* Para Volteo, Barrido, Desmalezamiento y Limpieza: mostrar también todas las Avenidas principales */}
-                  {tipoVehiculo !== 'Compactadora' && (
-                    <div className="space-y-1.5 pb-2 border-b border-slate-800/80">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">
-                          Avenidas Principales (Apoyo / Solicitud):
-                        </span>
-                        <span className="text-[9px] text-slate-400">{tipoVehiculo}</span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {AVENIDAS_OPERATIVAS.map((av) => (
-                          <button
-                            key={av}
-                            type="button"
-                            onClick={() => {
-                              const rTxt = `${tipoVehiculo} — ${av}`;
-                              setRuta(rTxt);
-                              localStorage.setItem('supervisor_last_ruta', rTxt);
-                            }}
-                            className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border text-center transition-colors ${
-                              ruta === `${tipoVehiculo} — ${av}`
-                                ? 'bg-amber-500/20 text-amber-200 border-amber-500'
-                                : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
-                            }`}
-                          >
-                            {av}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
                   <div className="flex items-center justify-between">
                     <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider">
-                      {tipoVehiculo === 'Compactadora'
-                        ? 'Seleccionar Día del Cronograma Semanal:'
-                        : 'Todas las Rutas del Cronograma (Solicitud / Apoyo):'}
+                      Seleccionar Día del Cronograma Semanal:
                     </span>
                     <span className="text-[10px] text-slate-400 font-mono">{diaRuta}</span>
                   </div>
@@ -1524,7 +1523,7 @@ export default function SupervisorRutaPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          const esp = `${diaRuta} — Ruta Especial: Solicitud / Apoyo de Supervisor (${tipoVehiculo})`;
+                          const esp = `${diaRuta} — Ruta Especial: Cobertura de Días Anteriores / Contingencia`;
                           setRuta(esp);
                           localStorage.setItem('supervisor_last_ruta', esp);
                         }}
@@ -1534,8 +1533,92 @@ export default function SupervisorRutaPage() {
                             : 'bg-amber-950/30 text-amber-400 border-amber-800/70 hover:border-amber-600 font-semibold'
                         }`}
                       >
-                        Ruta Especial: Solicitud / Apoyo de Supervisor ({diaRuta})
+                        Ruta Especial: Cobertura de Días Anteriores / Contingencia ({diaRuta})
                       </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* Volteo, Barrido, Desmalezamiento y Limpieza: rutas establecidas en el día (sin día fijo, selección libre de todas las avenidas y rutas) */
+                <div className="mt-2.5 space-y-3 bg-slate-950/70 border border-amber-500/30 rounded-xl p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">
+                      Cronograma del Día — {tipoVehiculo} (Marque Avenidas / Rutas)
+                    </span>
+                    {rutasMarcadasDia.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRutasMarcadasDia([]);
+                          setRuta('');
+                          localStorage.removeItem('supervisor_last_ruta');
+                        }}
+                        className="text-[10px] text-rose-400 hover:text-rose-300 font-bold underline shrink-0"
+                      >
+                        Limpiar ({rutasMarcadasDia.length})
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Todas las Avenidas */}
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] text-slate-400 font-semibold block">
+                      Todas las Avenidas (puede marcar una o varias):
+                    </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                      {TODAS_LAS_AVENIDAS.map((av) => {
+                        const checked = rutasMarcadasDia.includes(av);
+                        return (
+                          <button
+                            key={av}
+                            type="button"
+                            onClick={() => toggleRutaDia(av)}
+                            className={`py-2 px-2.5 rounded-lg text-[11px] font-bold border text-left flex items-center gap-1.5 transition-all ${
+                              checked
+                                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500'
+                                : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
+                            }`}
+                          >
+                            <span className={`w-3.5 h-3.5 rounded flex items-center justify-center text-[9px] shrink-0 border ${
+                              checked ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-black' : 'border-slate-600'
+                            }`}>
+                              {checked ? '✓' : ''}
+                            </span>
+                            <span className="truncate">{av}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Todas las Rutas / Sectores del Municipio */}
+                  <div className="space-y-1.5 pt-2 border-t border-slate-800/80">
+                    <span className="text-[10px] text-slate-400 font-semibold block">
+                      Todas las Rutas / Sectores (marque las asignadas hoy):
+                    </span>
+                    <div className="flex flex-col gap-1.5 max-h-56 overflow-y-auto pr-1">
+                      {TODAS_LAS_RUTAS_LIBRES.map((rText, idx) => {
+                        const checked = rutasMarcadasDia.includes(rText);
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => toggleRutaDia(rText)}
+                            className={`text-[11px] px-3 py-2 rounded-lg border text-left flex items-start gap-2 transition-colors leading-snug ${
+                              checked
+                                ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500 font-bold'
+                                : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
+                            }`}
+                          >
+                            <span className={`w-3.5 h-3.5 mt-0.5 rounded flex items-center justify-center text-[9px] shrink-0 border ${
+                              checked ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-black' : 'border-slate-600'
+                            }`}>
+                              {checked ? '✓' : ''}
+                            </span>
+                            <span>{rText}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
