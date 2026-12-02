@@ -244,21 +244,19 @@ export default function TransferenciaAlarm() {
   return (
     <>
       {/* Indicador de conexión + botón de silencio (ocultable/desplegable para todos) */}
-      <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2">
+      <div className={`fixed bottom-4 z-50 flex flex-col items-end gap-2 ${collapsed ? 'right-0' : 'right-4'}`}>
         {collapsed ? (
           <button
             type="button"
             onClick={toggleCollapsed}
-            className={`flex items-center gap-1.5 pl-2.5 pr-3 py-2 rounded-full text-xs font-bold shadow-lg border transition-all ${
+            className={`flex items-center justify-center w-6 h-8 rounded-l-full shadow border border-r-0 transition-all ${
               silenced
-                ? 'bg-slate-100/95 text-slate-600 border-slate-300 hover:bg-slate-200'
-                : 'bg-emerald-50/95 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                ? 'bg-slate-100/90 text-slate-500 border-slate-300 hover:bg-slate-200'
+                : 'bg-emerald-50/90 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
             }`}
             title="Desplegar controles de Alarma"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
-            {silenced ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-            <span className={`w-1.5 h-1.5 rounded-full ${connected ? 'bg-emerald-500' : 'bg-yellow-400'} animate-pulse`} />
           </button>
         ) : (
           <>
