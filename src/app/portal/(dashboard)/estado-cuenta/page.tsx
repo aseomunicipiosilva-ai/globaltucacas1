@@ -109,7 +109,7 @@ export default function EstadoCuentaPage() {
           // Servicios Especiales (Todos para poder mostrar el historial también)
           const { data: servs } = await supabase.from('servicios_especiales').select('*')
             .or('identidad.eq.' + idFmt + ',identidad.eq.' + idLimpio + ',identidad.eq.' + fullDoc.toUpperCase() + ',identidad.eq.' + soloNum);
-          setServiciosEsp(servs || []);
+          setServiciosEsp((servs || []).filter((s: any) => !String(s.referencia || '').startsWith('CALL-') && !String(s.referencia || '').startsWith('VJ-')));
 
           // Pagos Por Verificar y Aprobados (para abonos y verificaciones)
           const { data: allPagosData } = await supabase.from('pagos_reportados')
@@ -243,7 +243,7 @@ export default function EstadoCuentaPage() {
   const cuotasVencidas = cuotasData.filter(c => c.vencida);
   const totalCuotas = cuotasVencidas.reduce((a, c) => a + c.monto, 0);
 
-  const serviciosPendientes = serviciosEsp.filter(s => s.estado !== 'Pagado');
+  const serviciosPendientes = serviciosEsp.filter(s => !['Pagado', 'Aprobado', 'Solvente', 'Anulado', 'Rechazado', 'Condonado'].includes(s.estado) && (parseFloat(s.monto) || 0) > 0);
   const totalServiciosBs = serviciosPendientes.reduce((a: number, s: any) => a + (parseFloat(s.monto) || 0), 0);
 
   const totalSaldoFavor = misInmuebles.reduce((acc: number, inm: any) => acc + (parseFloat(inm.saldo_favor_bs || '0') || 0), 0);
@@ -971,7 +971,7 @@ export default function EstadoCuentaPage() {
       )}
 
       {/* Historial de Servicios Especiales */}
-      {serviciosEsp.filter((s: any) => s.estado === 'Pagado').length > 0 && (
+      {serviciosEsp.filter((s: any) => s.estado === 'Pagado' || s.estado === 'Aprobado').length > 0 && (
         <div className="bg-white rounded-xl shadow-sm border border-emerald-200 overflow-hidden mt-6">
           <div className="bg-emerald-50 px-4 py-3 border-b border-emerald-200 flex items-center gap-2">
             <Wrench className="w-4 h-4 text-emerald-500" />
@@ -989,7 +989,7 @@ export default function EstadoCuentaPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {serviciosEsp.filter((s: any) => s.estado === 'Pagado').map((s: any, i: number) => (
+                {serviciosEsp.filter((s: any) => s.estado === 'Pagado' || s.estado === 'Aprobado').map((s: any, i: number) => (
                   <tr key={i} className="hover:bg-emerald-50/20 transition-colors">
                     <td className="px-4 py-3 text-xs text-emerald-700 font-semibold capitalize">{s.tipo?.replace('_', ' ')}</td>
                     <td className="px-4 py-3 text-slate-700 text-xs">{s.descripcion}</td>
