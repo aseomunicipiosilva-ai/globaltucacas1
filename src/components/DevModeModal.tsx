@@ -27,7 +27,9 @@ import {
   RefreshCw,
   Undo2,
   ArrowLeft,
-  Edit3
+  Edit3,
+  Calendar,
+  Plus
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
@@ -178,11 +180,13 @@ interface HistoryEntry {
   table: string;
   pkCol: string;
   pkVal: any;
-  action: 'update' | 'delete';
+  action: 'update' | 'delete' | 'insert';
   before: Record<string, any>;
   after?: Record<string, any>;
   label: string;
 }
+
+const MESES_CORTO = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
 const HISTORY_STORAGE_KEY = 'dev_god_history_v1';
 
@@ -239,6 +243,16 @@ export default function DevModeModal({
     draft: Record<string, string>;
   } | null>(null);
   const [savingRecord, setSavingRecord] = useState(false);
+
+  // --- GESTOR DE MESES / FACTURAS (cuando se edita un registro de inmuebles) ---
+  const [mesesYear, setMesesYear] = useState<number>(new Date().getFullYear());
+  const [inmFacturas, setInmFacturas] = useState<Record<string, any>[]>([]);
+  const [loadingMeses, setLoadingMeses] = useState(false);
+  const [selectedMeses, setSelectedMeses] = useState<number[]>([]);
+  const [mesesEstadoNuevo, setMesesEstadoNuevo] = useState<'Pendiente' | 'Pagado'>('Pendiente');
+  const [mesesMontoCustom, setMesesMontoCustom] = useState<string>('');
+  const [tasaBcvLive, setTasaBcvLive] = useState<number>(0);
+  const [savingMeses, setSavingMeses] = useState(false);
 
   // --- TAB 3: ORDEN DEL MENÚ ---
   const [draft, setDraft] = useState<SidebarMenuConfig>(EMPTY_MENU_CONFIG);
@@ -363,6 +377,55 @@ export default function DevModeModal({
     const timer = setTimeout(loadSelectedTable, 220);
     return () => clearTimeout(timer);
   }, [loadSelectedTable]);
+
+  // Cargar facturas del contribuyente y tasa BCV cuando se edita un inmueble
+  const loadInmuebleFacturas = useCallback(async (identidad: string) => {
+    if (!identidad) {
+      setInmFacturas([]);
+      return;
+    }
+    setLoadingMeses(true);
+    try {
+      const [facRes, bcvRes] = await Promise.all([
+        supabase.from('facturas').select('*').eq('identidad', identidad).order('emision', { ascending: true }),
+        supabase.from('sistema_config').select('valor').eq('id', 'tasa_bcv_semanal').maybeSingle(),
+      ]);
+      setInmFacturas((facRes.data as Record<string, any>[]) || []);
+      let tc = 0;
+      if (bcvRes.data?.valor) {
+        try {
+          const parsed = typeof bcvRes.data.valor === 'string' ? JSON.parse(bcvRes.data.valor) : bcvRes.data.valor;
+          tc = Number(parsed?.tasa || parsed?.tcmmv || parsed || 0);
+        } catch {
+          tc = Number(bcvRes.data.valor || 0);
+        }
+      }
+      if (!tc) {
+        try {
+          const r = await fetch('/api/bcv');
+          const d = await r.json();
+          tc = Number(d?.tcmmv || d?.eur || d?.usd || 0);
+        } catch {}
+      }
+      if (tc > 0) setTasaBcvLive(tc);
+    } catch {
+      setInmFacturas([]);
+    } finally {
+      setLoadingMeses(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (editingRecord && editingRecord.table.id === 'inmuebles') {
+      const ident = String(editingRecord.original.identidad || '');
+      setSelectedMeses([]);
+      setMesesMontoCustom('');
+      loadInmuebleFacturas(ident);
+    } else {
+      setInmFacturas([]);
+      setSelectedMeses([]);
+    }
+  }, [editingRecord?.table.id, editingRecord?.original?.id, editingRecord?.original?.identidad, loadInmuebleFacturas]);
 
   if (!isOpen) return null;
 
@@ -523,6 +586,12 @@ export default function DevModeModal({
           .update(restorePayload)
           .eq(entry.pkCol, entry.pkVal);
         if (error) throw error;
+      } else if (entry.action === 'insert') {
+        const { error } = await supabase
+          .from(entry.table)
+          .delete()
+          .eq(entry.pkCol, entry.pkVal);
+        if (error) throw error;
       } else {
         const { error } = await supabase.from(entry.table).insert([entry.before]);
         if (error) throw error;
@@ -539,6 +608,129 @@ export default function DevModeModal({
       alert('Error al deshacer cambio: ' + (err?.message || 'Error'));
     } finally {
       setUndoingId(null);
+    }
+  };
+
+  // --- Asignar / cambiar / eliminar meses (facturas) directamente en Supabase ---
+  const getFacturaForMonth = (year: number, monthIdx: number) => {
+    const prefix = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+    return inmFacturas.find((f) => String(f.emision || '').startsWith(prefix));
+  };
+
+  const handleAsignarMeses = async () => {
+    if (!editingRecord || editingRecord.table.id !== 'inmuebles' || selectedMeses.length === 0) return;
+    const inm = editingRecord.original;
+    const identidad = String(editingRecord.draft.identidad || inm.identidad || '').trim();
+    const contribuyente = String(editingRecord.draft.contribuyente || inm.contribuyente || '').trim();
+    const mmv = Number(editingRecord.draft.mmv_mes || inm.mmv_mes || 0);
+    const montoCalculado =
+      mesesMontoCustom.trim() !== ''
+        ? Number(mesesMontoCustom.replace(',', '.'))
+        : mmv > 0 && tasaBcvLive > 0
+          ? Number((mmv * tasaBcvLive).toFixed(2))
+          : 0;
+
+    if (!identidad) {
+      alert('Este registro no tiene identidad (RIF/C.I.).');
+      return;
+    }
+
+    const codBase = String(inm.inmueble || inm.cod_cont || inm.id || 'GEN')
+      .trim()
+      .replace(/\s+/g, '-')
+      .toUpperCase();
+
+    const rowsToInsert = selectedMeses
+      .filter((mIdx) => !getFacturaForMonth(mesesYear, mIdx))
+      .map((mIdx) => {
+        const mm = String(mIdx + 1).padStart(2, '0');
+        const lastDay = new Date(mesesYear, mIdx + 1, 0).getDate();
+        return {
+          referencia: `CM-${codBase}-${mm}-${mesesYear}`,
+          identidad,
+          contribuyente,
+          monto: montoCalculado.toFixed(2),
+          emision: `${mesesYear}-${mm}-01`,
+          vencimiento: `${mesesYear}-${mm}-${String(lastDay).padStart(2, '0')}`,
+          estado: mesesEstadoNuevo,
+        };
+      });
+
+    if (rowsToInsert.length === 0) {
+      flashStatus('Los meses seleccionados ya tienen recibo asignado.');
+      return;
+    }
+
+    setSavingMeses(true);
+    try {
+      const { data, error } = await supabase.from('facturas').insert(rowsToInsert).select();
+      if (error) throw error;
+      const inserted = (data as Record<string, any>[]) || [];
+      inserted.forEach((row) => {
+        pushHistory({
+          table: 'facturas',
+          pkCol: 'id',
+          pkVal: row.id,
+          action: 'insert',
+          before: {},
+          after: row,
+          label: `${row.referencia} (${row.emision})`,
+        });
+      });
+      setSelectedMeses([]);
+      await loadInmuebleFacturas(identidad);
+      flashStatus(`${inserted.length} mes(es) asignado(s) y guardado(s) en el sistema.`);
+    } catch (err: any) {
+      alert('Error asignando meses: ' + (err?.message || 'Error'));
+    } finally {
+      setSavingMeses(false);
+    }
+  };
+
+  const handleToggleEstadoMes = async (fac: Record<string, any>) => {
+    const nextEstado = fac.estado === 'Pagado' ? 'Pendiente' : 'Pagado';
+    setSavingMeses(true);
+    try {
+      const { error } = await supabase.from('facturas').update({ estado: nextEstado }).eq('id', fac.id);
+      if (error) throw error;
+      pushHistory({
+        table: 'facturas',
+        pkCol: 'id',
+        pkVal: fac.id,
+        action: 'update',
+        before: fac,
+        after: { ...fac, estado: nextEstado },
+        label: `${fac.referencia} → ${nextEstado}`,
+      });
+      setInmFacturas((prev) => prev.map((f) => (f.id === fac.id ? { ...f, estado: nextEstado } : f)));
+      flashStatus(`Recibo ${fac.referencia} marcado como ${nextEstado}.`);
+    } catch (err: any) {
+      alert('Error cambiando estado del mes: ' + (err?.message || 'Error'));
+    } finally {
+      setSavingMeses(false);
+    }
+  };
+
+  const handleEliminarMes = async (fac: Record<string, any>) => {
+    if (!confirm(`¿Eliminar el recibo ${fac.referencia} (${fac.emision}) del sistema?`)) return;
+    setSavingMeses(true);
+    try {
+      const { error } = await supabase.from('facturas').delete().eq('id', fac.id);
+      if (error) throw error;
+      pushHistory({
+        table: 'facturas',
+        pkCol: 'id',
+        pkVal: fac.id,
+        action: 'delete',
+        before: fac,
+        label: `${fac.referencia} (${fac.emision})`,
+      });
+      setInmFacturas((prev) => prev.filter((f) => f.id !== fac.id));
+      flashStatus(`Recibo ${fac.referencia} eliminado.`);
+    } catch (err: any) {
+      alert('Error eliminando recibo: ' + (err?.message || 'Error'));
+    } finally {
+      setSavingMeses(false);
     }
   };
 
@@ -806,6 +998,152 @@ export default function DevModeModal({
                   </button>
                 </div>
               </div>
+
+              {/* PANEL ASIGNAR / GESTIONAR MESES (solo cuando se edita un inmueble/contribuyente) */}
+              {editingRecord.table.id === 'inmuebles' && (
+                <div className="p-4 rounded-xl bg-white border border-emerald-200 space-y-3 shadow-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-emerald-600" />
+                      <h4 className="text-xs font-black uppercase text-slate-800">
+                        Asignar / Gestionar Meses (Recibos)
+                      </h4>
+                      {loadingMeses && <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {[2024, 2025, 2026, 2027].map((yr) => (
+                        <button
+                          key={yr}
+                          type="button"
+                          onClick={() => { setMesesYear(yr); setSelectedMeses([]); }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors ${
+                            mesesYear === yr
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {yr}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Grilla de los 12 meses */}
+                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2">
+                    {MESES_CORTO.map((mesLabel, mIdx) => {
+                      const fac = getFacturaForMonth(mesesYear, mIdx);
+                      const isSelected = selectedMeses.includes(mIdx);
+
+                      if (fac) {
+                        const isPagado = fac.estado === 'Pagado';
+                        return (
+                          <div
+                            key={mIdx}
+                            className={`p-2 rounded-xl border text-center space-y-1 ${
+                              isPagado
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                : 'bg-amber-50 border-amber-300 text-amber-900'
+                            }`}
+                          >
+                            <div className="text-[11px] font-black">{mesLabel} {mesesYear}</div>
+                            <div className="text-[10px] font-bold truncate">{fac.estado}</div>
+                            <div className="text-[10px] font-mono opacity-80 truncate">
+                              Bs. {String(fac.monto || '0').replace(/\s*Bs$/i, '')}
+                            </div>
+                            <div className="flex items-center justify-center gap-1 pt-0.5">
+                              <button
+                                type="button"
+                                disabled={savingMeses}
+                                onClick={() => handleToggleEstadoMes(fac)}
+                                className="px-1.5 py-0.5 rounded bg-white/90 hover:bg-white border border-slate-300 text-[9px] font-black text-slate-700"
+                                title={isPagado ? 'Cambiar a Pendiente' : 'Cambiar a Pagado'}
+                              >
+                                {isPagado ? '→ Pend.' : '→ Pagado'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingMeses}
+                                onClick={() => handleEliminarMes(fac)}
+                                className="p-0.5 rounded bg-white/90 hover:bg-rose-100 border border-rose-200 text-rose-600"
+                                title="Eliminar recibo de este mes"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <button
+                          key={mIdx}
+                          type="button"
+                          onClick={() =>
+                            setSelectedMeses((prev) =>
+                              prev.includes(mIdx) ? prev.filter((x) => x !== mIdx) : [...prev, mIdx]
+                            )
+                          }
+                          className={`p-2 rounded-xl border-2 text-center transition-all flex flex-col items-center justify-center gap-1 min-h-[76px] ${
+                            isSelected
+                              ? 'bg-orange-50 border-orange-500 text-orange-800 shadow-xs'
+                              : 'bg-slate-50 border-dashed border-slate-300 text-slate-400 hover:border-emerald-400 hover:text-emerald-700'
+                          }`}
+                        >
+                          <span className="text-[11px] font-black">{mesLabel} {mesesYear}</span>
+                          <span className="text-[10px] font-bold">
+                            {isSelected ? '✓ Seleccionado' : '+ Asignar'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Barra de asignación masiva */}
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const faltantes = MESES_CORTO.map((_, i) => i).filter((i) => !getFacturaForMonth(mesesYear, i));
+                          setSelectedMeses(faltantes);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold"
+                      >
+                        Seleccionar faltantes ({mesesYear})
+                      </button>
+                      <select
+                        value={mesesEstadoNuevo}
+                        onChange={(e) => setMesesEstadoNuevo(e.target.value as 'Pendiente' | 'Pagado')}
+                        className="border border-slate-300 rounded-lg px-2 py-1.5 text-[11px] font-bold bg-white"
+                      >
+                        <option value="Pendiente">Estado: Pendiente</option>
+                        <option value="Pagado">Estado: Pagado</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={mesesMontoCustom}
+                        onChange={(e) => setMesesMontoCustom(e.target.value)}
+                        placeholder={
+                          Number(editingRecord.draft.mmv_mes || 0) > 0 && tasaBcvLive > 0
+                            ? `Auto: Bs. ${(Number(editingRecord.draft.mmv_mes) * tasaBcvLive).toFixed(2)}`
+                            : 'Monto Bs. (opcional)'
+                        }
+                        className="w-40 border border-slate-300 rounded-lg px-2.5 py-1.5 text-[11px] bg-white focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={savingMeses || selectedMeses.length === 0}
+                      onClick={handleAsignarMeses}
+                      className="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-sm"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      {savingMeses ? 'Guardando...' : `Asignar ${selectedMeses.length} mes(es)`}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {Object.entries(editingRecord.draft).map(([col, val]) => {
@@ -1178,9 +1516,13 @@ export default function DevModeModal({
                     <div>
                       <div className="flex items-center gap-2">
                         <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
-                          h.action === 'delete' ? 'bg-rose-100 text-rose-700' : 'bg-blue-100 text-blue-700'
+                          h.action === 'delete'
+                            ? 'bg-rose-100 text-rose-700'
+                            : h.action === 'insert'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-blue-100 text-blue-700'
                         }`}>
-                          {h.action === 'delete' ? 'Eliminado' : 'Editado'}
+                          {h.action === 'delete' ? 'Eliminado' : h.action === 'insert' ? 'Creado' : 'Editado'}
                         </span>
                         <span className="font-mono text-xs font-bold text-slate-800">{h.table}</span>
                         <span className="text-xs text-slate-600">#{String(h.pkVal)} — {h.label}</span>
