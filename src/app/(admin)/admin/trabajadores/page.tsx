@@ -453,8 +453,37 @@ export default function TrabajadoresPage() {
               
               <div className="pt-2 border-t border-slate-100">
                 <label className="block text-[10px] font-medium text-slate-500 mb-1">Letra Identificadora (Caja / Auditoría)</label>
-                <input type="text" maxLength={1} placeholder="Ej: A, B, F..." value={formData.letra || ''} onChange={e => setFormData({...formData, letra: e.target.value.toUpperCase()})} className="w-full border border-slate-300 rounded px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500 font-bold text-center uppercase" />
-                <span className="text-[10px] text-slate-400 mt-1 block">Aparecerá en los recibos impresos (ej. Caja: F-OMAR)</span>
+                {(() => {
+                  const letrasUsadas = new Set(
+                    trabajadores
+                      .filter((t: any) => t.estado === 'Activo' && t.id !== formData?.id && t.letra)
+                      .map((t: any) => String(t.letra).trim().toUpperCase())
+                  );
+                  const letraActual = (formData.letra || '').trim().toUpperCase();
+                  const letrasDisponibles = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+                    .split('')
+                    .filter((l) => !letrasUsadas.has(l) || l === letraActual);
+
+                  return (
+                    <>
+                      <select
+                        value={letraActual}
+                        onChange={e => setFormData({ ...formData, letra: e.target.value })}
+                        className="w-full border border-slate-300 rounded px-3 py-2 text-sm text-slate-700 outline-none focus:border-blue-500 font-bold text-center uppercase bg-white"
+                      >
+                        <option value="">-- Sin letra --</option>
+                        {letrasDisponibles.map((l) => (
+                          <option key={l} value={l}>
+                            Letra {l}{l === letraActual && letraActual ? ' (Actual)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="text-[10px] text-slate-400 mt-1 block">
+                        Solo muestra letras disponibles ({letrasDisponibles.length} libres). Aparecerá en recibos (ej. Caja: F-OMAR)
+                      </span>
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="pt-2 border-t border-slate-100">
