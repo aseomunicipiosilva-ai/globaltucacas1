@@ -17,6 +17,7 @@ export interface AnalistaResumenReporte {
   deudaCarteraBs: number;
   recaudadoBs: number;
   cantidadPagosRecaudados: number;
+  usuariosPagaron?: number;
 }
 
 export interface LlamadaDetalleReporte {

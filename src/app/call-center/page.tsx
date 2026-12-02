@@ -135,6 +135,7 @@ export default function CallCenterOperadorPage() {
   const [misMorosos, setMisMorosos] = useState<MorosoItem[]>([]);
   const [misLlamadas, setMisLlamadas] = useState<LlamadaItem[]>([]);
   const [recaudadoMesBs, setRecaudadoMesBs] = useState(0);
+  const [usuariosPagaronMes, setUsuariosPagaronMes] = useState(0);
   const [metaLlamadasDiarias, setMetaLlamadasDiarias] = useState(30);
   const [metaCobranzaMensual, setMetaCobranzaMensual] = useState(0);
   const [search, setSearch] = useState('');
@@ -395,6 +396,7 @@ export default function CallCenterOperadorPage() {
         }
       });
 
+      setUsuariosPagaronMes(idsYaContadosEnPagos.size);
       setRecaudadoMesBs(recMes);
     } catch (err) {
       console.error('Error cargando datos del operador Call Center:', err);
@@ -450,16 +452,15 @@ export default function CallCenterOperadorPage() {
   const llamadasMes = misLlamadas.filter((l) => (l.fecha || l.created_at || '').startsWith(monthPrefix));
   const cobrosLogradosMes = llamadasMes.filter((l) => l.notasParsed.logro_pago === true).length;
 
-  const pctLlamadasHoy = Math.min(100, Math.round((llamadasMes.length / (metaLlamadasDiarias || 1)) * 100));
+  const pctUsuariosMeta = metaLlamadasDiarias > 0 ? Math.min(100, Math.round((usuariosPagaronMes / metaLlamadasDiarias) * 100)) : 0;
   const pctMetaMes = metaCobranzaMensual > 0 ? Math.min(100, Math.round((recaudadoMesBs / metaCobranzaMensual) * 100)) : 0;
 
   // Mensaje de apoyo dinámico
   const mensajeMotivacional = useMemo(() => {
-    if (pctMetaMes >= 100) return '🏆 ¡META MENSUAL CUMPLIDA AL 100%! Eres un ejemplo de compromiso y excelencia. ¡Felicitaciones!';
-    if (pctLlamadasHoy >= 100) return '🔥 ¡META MENSUAL DE LLAMADAS COMPLETADA! Increíble disciplina este mes, sigue sumando cobros.';
-    if (pctMetaMes >= 75 || pctLlamadasHoy >= 75) return '🚀 ¡Estás muy cerca de tu meta! Un último impulso y la superas hoy mismo.';
+    if (pctMetaMes >= 100 || pctUsuariosMeta >= 100) return '🏆 ¡META MENSUAL CUMPLIDA AL 100%! Eres un ejemplo de compromiso y excelencia. ¡Felicitaciones!';
+    if (pctMetaMes >= 75 || pctUsuariosMeta >= 75) return '🚀 ¡Estás muy cerca de tu meta! Un último impulso y la superas este mes.';
     return MENSAJES_APOYO[new Date().getDate() % MENSAJES_APOYO.length];
-  }, [pctMetaMes, pctLlamadasHoy]);
+  }, [pctMetaMes, pctUsuariosMeta]);
 
   const calcularMontoPorMeses = (m: MorosoItem, cantMeses: number) => {
     const recs = [...(m.recibos || [])].sort((a, b) => (a.emision || '').localeCompare(b.emision || ''));
@@ -767,46 +768,46 @@ export default function CallCenterOperadorPage() {
           </div>
         )}
 
-        {/* TARJETAS DE METAS DEL MES Y DEL DÍA */}
+        {/* TARJETAS DE METAS DEL MES (USUARIOS QUE PAGARON + MONTO RECAUDADO) Y LLAMADAS REALIZADAS */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Meta Mensual de Cobranza */}
+          {/* Meta Mensual de Cobranza (Bs.) */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-2">
             <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
-              <span className="flex items-center gap-1.5"><Trophy className="w-4 h-4 text-emerald-600" /> Meta del Mes (Cobranza)</span>
+              <span className="flex items-center gap-1.5"><Trophy className="w-4 h-4 text-emerald-600" /> Meta Recaudación (Mes)</span>
               <span className="text-emerald-700 font-black">{pctMetaMes}%</span>
             </div>
             <div className="text-2xl font-black text-emerald-700 font-mono">{fmtBs(recaudadoMesBs)}</div>
             <div className="text-[11px] text-slate-500">
-              Meta asignada: <strong className="text-slate-800">{metaCobranzaMensual > 0 ? fmtBs(metaCobranzaMensual) : 'Sin monto fijado'}</strong>
+              Meta en Bs.: <strong className="text-slate-800">{metaCobranzaMensual > 0 ? fmtBs(metaCobranzaMensual) : 'Sin monto fijado'}</strong>
             </div>
             <div className="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
               <div className="h-full bg-gradient-to-r from-emerald-500 to-teal-500 rounded-full transition-all" style={{ width: `${pctMetaMes}%` }} />
             </div>
           </div>
 
-          {/* Meta Mensual de Llamadas */}
+          {/* Meta Mensual de Usuarios que Pagaron */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-2">
             <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
-              <span className="flex items-center gap-1.5"><Flame className="w-4 h-4 text-purple-600" /> Llamadas del Mes</span>
-              <span className="text-purple-700 font-black">{pctLlamadasHoy}%</span>
+              <span className="flex items-center gap-1.5"><Flame className="w-4 h-4 text-purple-600" /> Meta Usuarios que Pagaron</span>
+              <span className="text-purple-700 font-black">{pctUsuariosMeta}%</span>
             </div>
             <div className="text-2xl font-black text-slate-800 font-mono">
-              {llamadasMes.length} <span className="text-sm font-semibold text-slate-400">/ {metaLlamadasDiarias}</span>
+              {usuariosPagaronMes} <span className="text-sm font-semibold text-slate-400">/ {metaLlamadasDiarias} usuarios</span>
             </div>
             <div className="text-[11px] text-slate-500">
-              Hoy: <strong className="text-slate-800">{llamadasHoy.length} llamadas</strong> • <strong className="text-emerald-700">{cobrosLogradosMes} pagos logrados</strong>
+              Llamadas realizadas este mes: <strong className="text-purple-700">{llamadasMes.length}</strong> (hoy: {llamadasHoy.length})
             </div>
             <div className="w-full bg-slate-200 rounded-full h-2.5 overflow-hidden">
-              <div className="h-full bg-gradient-to-r from-purple-600 to-indigo-500 rounded-full transition-all" style={{ width: `${pctLlamadasHoy}%` }} />
+              <div className="h-full bg-gradient-to-r from-purple-600 to-indigo-500 rounded-full transition-all" style={{ width: `${pctUsuariosMeta}%` }} />
             </div>
           </div>
 
-          {/* Cartera Asignada */}
+          {/* Cartera Asignada y Llamadas Realizadas */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-2">
             <div className="flex items-center justify-between text-xs font-bold text-slate-500 uppercase">
-              <span className="flex items-center gap-1.5"><Target className="w-4 h-4 text-rose-600" /> Mi Cartera Asignada</span>
+              <span className="flex items-center gap-1.5"><Target className="w-4 h-4 text-rose-600" /> Cartera y Llamadas</span>
             </div>
-            <div className="text-2xl font-black text-rose-700 font-mono">{misMorosos.length} <span className="text-sm font-semibold text-slate-400">morosos</span></div>
+            <div className="text-2xl font-black text-rose-700 font-mono">{misMorosos.length} <span className="text-sm font-semibold text-slate-400">por llamar</span></div>
             <div className="text-[11px] text-slate-500">
               Deuda por recuperar:{' '}
               <strong className="text-rose-700">
@@ -1128,11 +1129,11 @@ export default function CallCenterOperadorPage() {
               </div>
               <div>
                 <div className="flex items-center justify-between font-bold text-purple-800 mb-1">
-                  <span>Llamadas del Mes ({llamadasMes.length}/{metaLlamadasDiarias})</span>
-                  <span className="font-mono font-black">{pctLlamadasHoy}%</span>
+                  <span>Usuarios Pagaron ({usuariosPagaronMes}/{metaLlamadasDiarias})</span>
+                  <span className="font-mono font-black">{pctUsuariosMeta}%</span>
                 </div>
                 <div className="w-full bg-purple-200/70 rounded-full h-1.5 overflow-hidden">
-                  <div className="h-full bg-purple-600 rounded-full transition-all" style={{ width: `${pctLlamadasHoy}%` }} />
+                  <div className="h-full bg-purple-600 rounded-full transition-all" style={{ width: `${pctUsuariosMeta}%` }} />
                 </div>
               </div>
             </div>
@@ -1519,11 +1520,11 @@ export default function CallCenterOperadorPage() {
               </div>
               <div>
                 <div className="flex items-center justify-between font-bold text-purple-900 mb-1">
-                  <span>Progreso Llamadas Mes ({llamadasMes.length}/{metaLlamadasDiarias})</span>
-                  <span className="font-mono font-black text-sm">{pctLlamadasHoy}%</span>
+                  <span>Meta Usuarios que Pagaron ({usuariosPagaronMes}/{metaLlamadasDiarias})</span>
+                  <span className="font-mono font-black text-sm">{pctUsuariosMeta}%</span>
                 </div>
                 <div className="w-full bg-purple-200 rounded-full h-2 overflow-hidden">
-                  <div className="h-full bg-purple-600 rounded-full" style={{ width: `${pctLlamadasHoy}%` }} />
+                  <div className="h-full bg-purple-600 rounded-full" style={{ width: `${pctUsuariosMeta}%` }} />
                 </div>
               </div>
             </div>

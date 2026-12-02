@@ -541,6 +541,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         deudaCarteraBs,
         recaudadoBs,
         cantidadPagosRecaudados: pagosA.length + pagosConfirmadosCallExtra,
+        usuariosPagaron: idsPagadosDb.size,
       });
     });
 
@@ -676,9 +677,8 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
   const miMetaMesUser = Object.entries(ccConfig.metas).find(([k]) => normUser(k) === normUser(currentUser))?.[1]?.llamadasDiarias;
   const metaMesDisplay = miMetaMesUser && miMetaMesUser > 0 ? miMetaMesUser : metaDiaria;
   const totalHoy = llamadasMesAnalista.length;
-  const porcentajeAvance = Math.min(100, Math.round((totalHoy / (metaMesDisplay || 1)) * 100));
 
-  // Conteo de contactos efectivos y pagos del mes
+  // Conteo de contactos efectivos y usuarios que pagaron en el mes (post-llamada o confirmados)
   const efectivosHoy = llamadasMesAnalista.filter((l: any) => {
     try {
       const p = typeof l.notas === 'string' ? JSON.parse(l.notas) : (l.notas || {});
@@ -686,12 +686,41 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
     } catch { return false; }
   }).length;
 
-  const pagosHoy = llamadasMesAnalista.filter((l: any) => {
+  const primeraLlamadaMesAnalista: Record<string, string> = {};
+  llamadasMesAnalista.forEach((l: any) => {
+    const k = (l.identidad || '').trim().toUpperCase();
+    if (!k || k === 'S/R') return;
+    const f = (l.fecha || l.created_at || '').toString().slice(0, 10);
+    if (!primeraLlamadaMesAnalista[k] || (f && f < primeraLlamadaMesAnalista[k])) {
+      primeraLlamadaMesAnalista[k] = f;
+    }
+  });
+
+  const idsPagadosMesAnalista = new Set<string>();
+  pagosAprobados.forEach((p: any) => {
+    const pId = (p.identidad || '').trim().toUpperCase();
+    const fLlam = primeraLlamadaMesAnalista[pId];
+    if (!fLlam) return;
+    let det: any = {};
+    try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch {}
+    const fBase = (det.fecha_registro || det.fecha_transaccion || p.created_at || '').toString();
+    if (!fBase.startsWith(mesPrefix)) return;
+    const fPago = (det.fecha_transaccion || p.created_at || '').toString().slice(0, 10);
+    if (fPago && fPago < fLlam) return;
+    idsPagadosMesAnalista.add(pId);
+  });
+  llamadasMesAnalista.forEach((l: any) => {
     try {
       const p = typeof l.notas === 'string' ? JSON.parse(l.notas) : (l.notas || {});
-      return p.logro_pago === true;
-    } catch { return false; }
-  }).length;
+      if (p.logro_pago === true) {
+        const k = (l.identidad || '').trim().toUpperCase() || String(l.id);
+        idsPagadosMesAnalista.add(k);
+      }
+    } catch {}
+  });
+
+  const pagosHoy = idsPagadosMesAnalista.size;
+  const porcentajeAvance = metaMesDisplay > 0 ? Math.min(100, Math.round((pagosHoy / metaMesDisplay) * 100)) : 0;
 
   // Filtrado de morosos
   const morososFiltrados = morosos.filter((m) => {
@@ -781,15 +810,15 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
 
       {/* TABLERO DE METAS Y AVANCE DIARIO POR ANALISTA (REQ-CC-03) */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        {/* Tarjeta de Meta Mensual y Porcentaje */}
+        {/* Tarjeta de Meta Mensual de Usuarios que Pagaron */}
         <div className="md:col-span-2 bg-gradient-to-br from-purple-900 to-indigo-950 text-white p-5 rounded-3xl shadow-xl flex flex-col justify-between relative overflow-hidden">
           <div className="flex items-center justify-between mb-2 z-10">
             <span className="text-xs uppercase tracking-wider font-extrabold text-purple-300 flex items-center gap-1.5">
               <TrendingUp className="w-4 h-4 text-purple-400" />
-              Meta Mensual del Analista ({currentUser})
+              Meta Mensual de Usuarios que Pagaron ({currentUser})
             </span>
             <div className="flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded-lg text-xs">
-              <span className="text-[10px] text-purple-200">Meta/Mes:</span>
+              <span className="text-[10px] text-purple-200">Meta Usuarios:</span>
               <input
                 type="number"
                 min="1"
@@ -803,7 +832,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
 
           <div className="my-2 z-10">
             <div className="flex items-baseline justify-between mb-1">
-              <span className="text-3xl font-black text-white">{totalHoy} <span className="text-sm font-semibold text-purple-300">/ {metaMesDisplay} llamadas al mes</span></span>
+              <span className="text-3xl font-black text-white">{pagosHoy} <span className="text-sm font-semibold text-purple-300">/ {metaMesDisplay} usuarios pagaron</span></span>
               <span className="text-2xl font-black text-emerald-400">{porcentajeAvance}%</span>
             </div>
 
@@ -821,8 +850,8 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
           </div>
 
           <div className="flex items-center justify-between text-[11px] text-purple-300 z-10 pt-2 border-t border-purple-800/40">
+            <span>Llamadas Realizadas (Mes): <strong className="text-white">{totalHoy}</strong></span>
             <span>Contactos Efectivos: <strong className="text-white">{efectivosHoy}</strong></span>
-            <span>Pagos Concretados: <strong className="text-emerald-400">{pagosHoy}</strong></span>
             <span>Fecha: <strong>{new Date().toLocaleDateString('es-VE')}</strong></span>
           </div>
         </div>
@@ -980,9 +1009,10 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
               <thead>
                 <tr className="bg-slate-100/80 border-b border-slate-200 text-slate-600 uppercase tracking-wider font-extrabold text-[10px]">
                   <th className="py-3 px-4">Analista</th>
-                  <th className="py-3 px-3 text-center">Meta / Mes</th>
+                  <th className="py-3 px-3 text-center">Meta Usuarios / Mes</th>
                   <th className="py-3 px-3 text-center">Meta Cobranza (Bs.)</th>
-                  <th className="py-3 px-3">Llamadas (Mes)</th>
+                  <th className="py-3 px-3 text-center">Llamadas Realizadas</th>
+                  <th className="py-3 px-3">Usuarios que Pagaron</th>
                   <th className="py-3 px-3 text-center">Morosos Asignados</th>
                   <th className="py-3 px-3 text-right">Deuda Cartera</th>
                   <th className="py-3 px-3 text-right bg-emerald-50/70 text-emerald-800">Recaudado (Bs.)</th>
@@ -992,11 +1022,11 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
               <tbody className="divide-y divide-slate-100">
                 {loading ? (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-slate-400">Cargando analistas...</td>
+                    <td colSpan={9} className="py-10 text-center text-slate-400">Cargando analistas...</td>
                   </tr>
                 ) : analistas.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-slate-400">No hay analistas activos registrados.</td>
+                    <td colSpan={9} className="py-10 text-center text-slate-400">No hay analistas activos registrados.</td>
                   </tr>
                 ) : (
                   (() => {
@@ -1005,7 +1035,8 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                       const metaObj = ccConfig.metas[a.usuario] || { llamadasDiarias: 30, cobranzaBs: 0 };
                       const resA = datosPeriodo.resumenes.find((r) => r.usuario === a.usuario);
                       const callsMesA = resA?.totalLlamadas || 0;
-                      const pctLlam = metaObj.llamadasDiarias > 0 ? Math.min(100, Math.round((callsMesA / metaObj.llamadasDiarias) * 100)) : 0;
+                      const usuariosPagaron = resA?.usuariosPagaron ?? (resA?.cantidadPagosRecaudados || 0);
+                      const pctUsuarios = metaObj.llamadasDiarias > 0 ? Math.min(100, Math.round((usuariosPagaron / metaObj.llamadasDiarias) * 100)) : 0;
                       const recaudado = resA?.recaudadoBs || 0;
                       const pctRec = metaObj.cobranzaBs > 0 ? Math.min(999, Math.round((recaudado / metaObj.cobranzaBs) * 100)) : 0;
 
@@ -1035,13 +1066,19 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                               className="w-28 border border-slate-300 rounded-lg px-2 py-1 text-right font-mono font-bold text-emerald-700 focus:border-emerald-500 outline-none"
                             />
                           </td>
-                          <td className="py-3 px-3 min-w-[130px]">
+                          <td className="py-3 px-3 text-center">
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-800 border border-slate-200 font-black font-mono">
+                              {callsMesA}
+                            </span>
+                            <div className="text-[10px] text-slate-400 mt-0.5">llamadas</div>
+                          </td>
+                          <td className="py-3 px-3 min-w-[140px]">
                             <div className="flex items-center justify-between text-[11px] font-bold mb-1">
-                              <span className="text-slate-700">{callsMesA} <span className="text-[10px] font-normal text-slate-400">/ {metaObj.llamadasDiarias} mes</span></span>
-                              <span className={pctLlam >= 100 ? 'text-emerald-600' : 'text-purple-700'}>{pctLlam}%</span>
+                              <span className="text-slate-700">{usuariosPagaron} <span className="text-[10px] font-normal text-slate-400">/ {metaObj.llamadasDiarias} usr</span></span>
+                              <span className={pctUsuarios >= 100 ? 'text-emerald-600' : 'text-purple-700'}>{pctUsuarios}%</span>
                             </div>
                             <div className="w-full bg-slate-200 rounded-full h-1.5 overflow-hidden">
-                              <div className={`h-full rounded-full ${pctLlam >= 100 ? 'bg-emerald-500' : 'bg-purple-600'}`} style={{ width: `${pctLlam}%` }} />
+                              <div className={`h-full rounded-full ${pctUsuarios >= 100 ? 'bg-emerald-500' : 'bg-purple-600'}`} style={{ width: `${pctUsuarios}%` }} />
                             </div>
                           </td>
                           <td className="py-3 px-3 text-center">
