@@ -702,10 +702,16 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
         }
       }
 
-      // Si incluye servicios especiales, marcarlos como Pagado
-      if ((estatus === 'Aprobado' || estatus === 'Con Diferencia') && det.servicios && det.servicios.length > 0) {
-        const servRefs = det.servicios.map((s: any) => typeof s === 'string' ? s : (s.referencia || s.id));
-        await supabase.from('servicios_especiales').update({ estado: 'Pagado' }).in('referencia', servRefs);
+      // Si incluye servicios especiales, marcarlos como Pagado y obtener su monto total para no acreditarlo como saldo a favor
+      let montoServiciosIncluidos = 0;
+      const allServRefs: string[] = [
+        ...(Array.isArray(det.servicios) ? det.servicios.map((s: any) => typeof s === 'string' ? s : (s.referencia || s.id)) : []),
+        ...(Array.isArray(det.tala_poda) ? det.tala_poda.map((s: any) => typeof s === 'string' ? s : (s.referencia || s.id)) : []),
+      ].filter(Boolean);
+      if ((estatus === 'Aprobado' || estatus === 'Con Diferencia') && allServRefs.length > 0) {
+        const { data: servRows } = await supabase.from('servicios_especiales').select('referencia, monto').in('referencia', allServRefs);
+        montoServiciosIncluidos = (servRows || []).reduce((acc: number, s: any) => acc + (parseFloat(String(s.monto || '0')) || 0), 0);
+        await supabase.from('servicios_especiales').update({ estado: 'Pagado' }).in('referencia', allServRefs);
       }
 
       if ((estatus === 'Aprobado' || estatus === 'Con Diferencia') && recibos.length > 0) {
@@ -713,15 +719,18 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
         if (facs && facs.length > 0) {
           // Calcular deuda total de los recibos seleccionados
           const facsPendientes = facs.filter(f => f.estado !== 'Pagado');
-          let deudaTotal = facsPendientes.reduce((s, f) => s + parseFloat(f.monto || '0'), 0);
-          
+          const deudaFacturasBase = facsPendientes.reduce((s, f) => s + parseFloat(f.monto || '0'), 0);
+          let deudaTotal = deudaFacturasBase + montoServiciosIncluidos;
+
           let usarTasaPersonalizada = false;
           let factorTasa = 1;
-          if (det.total_seleccionado && det.tasa_bcv_conciliacion) {
-            const deudaOriginal = deudaTotal;
-            deudaTotal = parseFloat(det.total_seleccionado);
-            if (deudaOriginal > 0) {
-              factorTasa = deudaTotal / deudaOriginal;
+          const totalSelNum = parseFloat(String(det.total_seleccionado || '0')) || 0;
+          if (totalSelNum > 0) {
+            // Usar total_seleccionado (ya incluye tasa BCV del día y servicios seleccionados en Caja)
+            deudaTotal = totalSelNum;
+            const deudaFacturasObjetivo = Math.max(0, totalSelNum - montoServiciosIncluidos);
+            if (deudaFacturasBase > 0 && deudaFacturasObjetivo > 0) {
+              factorTasa = deudaFacturasObjetivo / deudaFacturasBase;
               usarTasaPersonalizada = true;
             }
           }
@@ -779,12 +788,20 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
               }
             }
 
-            // Si sobro saldo despues de pagar todo, registrar como saldo a favor
-            if (dineroDisponible > 0.01) {
+            // Descontar primero los servicios especiales incluidos para que NUNCA pasen como saldo a favor
+            if (montoServiciosIncluidos > 0) {
+              dineroDisponible = Math.max(0, dineroDisponible - montoServiciosIncluidos);
+            }
+
+            // Si sobro saldo real despues de pagar facturas y servicios (y por encima de total_seleccionado), registrar como saldo a favor
+            const sobranteReal = totalSelNum > 0
+              ? Math.min(dineroDisponible, Math.max(0, montoTotalCubierto - totalSelNum))
+              : dineroDisponible;
+            if (sobranteReal > 0.01) {
               const { data: inmList } = await supabase.from('inmuebles').select('id, saldo_favor_bs').eq('identidad', pago.identidad);
               if (inmList && inmList.length > 0) {
                 const saldoActual = parseFloat(inmList[0].saldo_favor_bs || '0') || 0;
-                await supabase.from('inmuebles').update({ saldo_favor_bs: saldoActual + dineroDisponible }).eq('id', inmList[0].id);
+                await supabase.from('inmuebles').update({ saldo_favor_bs: parseFloat((saldoActual + sobranteReal).toFixed(2)) }).eq('id', inmList[0].id);
               }
             }
           } else {
