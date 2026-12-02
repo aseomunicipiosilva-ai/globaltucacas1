@@ -60,6 +60,7 @@ interface MorosoRow {
 interface CallCenterConfig {
   metas: Record<string, { llamadasDiarias: number; cobranzaBs: number }>;
   asignaciones: Record<string, string>; // identidad -> usuario del analista
+  excluidos?: string[]; // usuarios excluidos del módulo de Call Center
 }
 
 export default function CallCenterReportView({ onBack }: { onBack?: () => void }) {
@@ -148,6 +149,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
           setCcConfig({
             metas: parsed?.metas || {},
             asignaciones: parsed?.asignaciones || {},
+            excluidos: Array.isArray(parsed?.excluidos) ? parsed.excluidos : [],
           });
         } catch {}
       }
@@ -272,15 +274,40 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
     });
   };
 
+  const excluidosSet = new Set((ccConfig.excluidos || []).map((u) => normUser(u)));
+  const analistasVisibles = analistas.filter((a) => !excluidosSet.has(normUser(a.usuario)));
+  const analistasExcluidos = analistas.filter((a) => excluidosSet.has(normUser(a.usuario)));
+
+  const quitarAnalistaCallCenter = async (a: AnalistaRow) => {
+    if (!confirm(`¿Quitar a "${a.nombre}" (@${a.usuario}) del módulo de Call Center?\n\nSus morosos asignados quedarán sin asignar y NO recibirá usuarios al repartir.`)) return;
+    const uNorm = normUser(a.usuario);
+    const nextExcluidos = Array.from(new Set([...(ccConfig.excluidos || []), a.usuario]));
+    const nextAsig: Record<string, string> = {};
+    Object.entries(ccConfig.asignaciones || {}).forEach(([id, u]) => {
+      if (normUser(u) !== uNorm) nextAsig[id] = u;
+    });
+    const nextCfg: CallCenterConfig = { ...ccConfig, excluidos: nextExcluidos, asignaciones: nextAsig };
+    setCcConfig(nextCfg);
+    await guardarConfiguracion(nextCfg);
+  };
+
+  const reintegrarAnalistaCallCenter = async (usuario: string) => {
+    const uNorm = normUser(usuario);
+    const nextExcluidos = (ccConfig.excluidos || []).filter((u) => normUser(u) !== uNorm);
+    const nextCfg: CallCenterConfig = { ...ccConfig, excluidos: nextExcluidos };
+    setCcConfig(nextCfg);
+    await guardarConfiguracion(nextCfg);
+  };
+
   const repartirSinAsignar = async () => {
-    if (analistas.length === 0) return alert('No hay analistas activos para repartir morosos.');
+    if (analistasVisibles.length === 0) return alert('No hay analistas activos en Call Center para repartir morosos.');
     const sinAsignar = morosos.filter((m) => !ccConfig.asignaciones[m.identidad]);
     if (sinAsignar.length === 0) return alert('Todos los morosos ya tienen un analista asignado.');
-    if (!confirm(`¿Repartir ${sinAsignar.length} contribuyentes morosos sin asignar equitativamente entre los ${analistas.length} analistas activos?`)) return;
+    if (!confirm(`¿Repartir ${sinAsignar.length} contribuyentes morosos sin asignar equitativamente entre los ${analistasVisibles.length} analistas activos en Call Center?`)) return;
 
     const nextAsig = { ...ccConfig.asignaciones };
     sinAsignar.forEach((m, idx) => {
-      const analista = analistas[idx % analistas.length];
+      const analista = analistasVisibles[idx % analistasVisibles.length];
       nextAsig[m.identidad] = analista.usuario;
     });
     const nextCfg = { ...ccConfig, asignaciones: nextAsig };
@@ -392,7 +419,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
 
     const listaAnalistas = usuarioFiltro
       ? analistas.filter((a) => a.usuario === usuarioFiltro)
-      : analistas;
+      : analistasVisibles;
 
     const llamadasEnRango: LlamadaDetalleReporte[] = [];
     const pagosEnRango: PagoRecaudadoReporte[] = [];
@@ -911,7 +938,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <Users className="w-4 h-4" /> Analistas y Metas ({analistas.length})
+            <Users className="w-4 h-4" /> Analistas y Metas ({analistasVisibles.length})
           </button>
           <button
             type="button"
@@ -1038,14 +1065,14 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                   <tr>
                     <td colSpan={9} className="py-10 text-center text-slate-400">Cargando analistas...</td>
                   </tr>
-                ) : analistas.length === 0 ? (
+                ) : analistasVisibles.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-slate-400">No hay analistas activos registrados.</td>
+                    <td colSpan={9} className="py-10 text-center text-slate-400">No hay analistas activos en Call Center.</td>
                   </tr>
                 ) : (
                   (() => {
                     const datosPeriodo = buildDatosReporte();
-                    return analistas.map((a) => {
+                    return analistasVisibles.map((a) => {
                       const metaObj = ccConfig.metas[a.usuario] || { llamadasDiarias: 30, cobranzaBs: 0 };
                       const resA = datosPeriodo.resumenes.find((r) => r.usuario === a.usuario);
                       const callsMesA = resA?.totalLlamadas || 0;
@@ -1137,6 +1164,14 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                               >
                                 Excel
                               </button>
+                              <button
+                                type="button"
+                                onClick={() => quitarAnalistaCallCenter(a)}
+                                className="px-2 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-[11px]"
+                                title="Quitar a este trabajador del módulo de Call Center"
+                              >
+                                Quitar
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -1147,6 +1182,32 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
               </tbody>
             </table>
           </div>
+
+          {analistasExcluidos.length > 0 && (
+            <div className="p-4 border-t border-slate-200 bg-slate-50/80">
+              <div className="text-[11px] font-extrabold uppercase text-slate-500 mb-2">
+                Trabajadores excluidos del Call Center ({analistasExcluidos.length}) — No reciben morosos al repartir
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {analistasExcluidos.map((a) => (
+                  <div
+                    key={a.id}
+                    className="inline-flex items-center gap-2 bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs shadow-2xs"
+                  >
+                    <span className="font-bold text-slate-700">{a.nombre}</span>
+                    <span className="text-[10px] font-mono text-slate-400">@{a.usuario}</span>
+                    <button
+                      type="button"
+                      onClick={() => reintegrarAnalistaCallCenter(a.usuario)}
+                      className="text-[10px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-lg"
+                    >
+                      + Reintegrar
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1174,7 +1235,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
               >
                 <option value="todos">Todos los morosos ({morosos.length})</option>
                 <option value="sin_asignar">Sin asignar ({morosos.filter((m) => !ccConfig.asignaciones[m.identidad]).length})</option>
-                {analistas.map((a) => (
+                {analistasVisibles.map((a) => (
                   <option key={a.id} value={a.usuario}>
                     {a.nombre} (@{a.usuario}) — {morosos.filter((m) => ccConfig.asignaciones[m.identidad] === a.usuario).length}
                   </option>
@@ -1245,7 +1306,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                               className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 focus:border-purple-500 outline-none"
                             >
                               <option value="">— Sin asignar —</option>
-                              {analistas.map((a) => (
+                              {analistasVisibles.map((a) => (
                                 <option key={a.id} value={a.usuario}>
                                   {a.nombre} (@{a.usuario})
                                 </option>
