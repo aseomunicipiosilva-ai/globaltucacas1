@@ -460,9 +460,29 @@ export default function TrabajadoresPage() {
                       .map((t: any) => String(t.letra).trim().toUpperCase())
                   );
                   const letraActual = (formData.letra || '').trim().toUpperCase();
-                  const letrasDisponibles = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-                    .split('')
-                    .filter((l) => !letrasUsadas.has(l) || l === letraActual);
+                  const alfabeto = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+                  const simplesLibres = alfabeto.filter((l) => !letrasUsadas.has(l));
+
+                  let letrasDisponibles: string[] = [];
+                  if (simplesLibres.length > 0) {
+                    letrasDisponibles = [...simplesLibres];
+                  } else {
+                    // Cuando se agotan las 26 letras simples (A-Z), habilitar automáticamente doble letra (AA, AB, AC...)
+                    for (const a of alfabeto) {
+                      for (const b of alfabeto) {
+                        const code = `${a}${b}`;
+                        if (!letrasUsadas.has(code)) {
+                          letrasDisponibles.push(code);
+                        }
+                        if (letrasDisponibles.length >= 26) break;
+                      }
+                      if (letrasDisponibles.length >= 26) break;
+                    }
+                  }
+
+                  if (letraActual && !letrasDisponibles.includes(letraActual)) {
+                    letrasDisponibles.unshift(letraActual);
+                  }
 
                   return (
                     <>
@@ -479,7 +499,9 @@ export default function TrabajadoresPage() {
                         ))}
                       </select>
                       <span className="text-[10px] text-slate-400 mt-1 block">
-                        Solo muestra letras disponibles ({letrasDisponibles.length} libres). Aparecerá en recibos (ej. Caja: F-OMAR)
+                        {simplesLibres.length > 0
+                          ? `Solo muestra letras disponibles (${simplesLibres.length} libres de A–Z).`
+                          : 'Letras A–Z completas: mostrando serie automática AA, AB, AC...'}
                       </span>
                     </>
                   );
