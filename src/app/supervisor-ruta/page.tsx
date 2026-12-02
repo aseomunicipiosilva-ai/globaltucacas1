@@ -20,7 +20,9 @@ import {
   Lock,
   Eye,
   EyeOff,
-  ShieldCheck
+  ShieldCheck,
+  Wrench,
+  Clock
 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 
@@ -170,6 +172,101 @@ export default function SupervisorRutaPage() {
   const [historialHoy, setHistorialHoy] = useState<any[]>([]);
   const [viajeDiaActual, setViajeDiaActual] = useState<number>(1);
   const [totalToneladasHoy, setTotalToneladasHoy] = useState<number>(0);
+
+  // Mantenimiento de vehículos
+  const [activeSection, setActiveSection] = useState<'viajes' | 'mantenimiento'>('viajes');
+  const [mantenimientos, setMantenimientos] = useState<any[]>([]);
+  const [mantLoading, setMantLoading] = useState(false);
+  const [mantTipoVehiculo, setMantTipoVehiculo] = useState<'Compactadora' | 'Trimoto' | 'Volteo' | 'Barrido' | 'Desmalezamiento' | 'Limpieza'>('Compactadora');
+  const [mantUnidad, setMantUnidad] = useState('Compactadora #01');
+  const [mantTiempoEstimado, setMantTiempoEstimado] = useState('');
+  const [mantFechaEstimada, setMantFechaEstimada] = useState('');
+  const [mantMotivo, setMantMotivo] = useState('');
+  const [mantSubmitting, setMantSubmitting] = useState(false);
+  const [mantMsg, setMantMsg] = useState('');
+
+  const loadMantenimientos = async () => {
+    setMantLoading(true);
+    try {
+      const res = await fetch('/api/supervisor-rutas/mantenimiento');
+      if (res.ok) {
+        const list = await res.json();
+        if (Array.isArray(list)) setMantenimientos(list);
+      }
+    } catch {}
+    setMantLoading(false);
+  };
+
+  const handleReportarMantenimiento = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mantUnidad.trim()) {
+      alert('Por favor seleccione o indique el vehículo.');
+      return;
+    }
+    if (!mantTiempoEstimado.trim()) {
+      alert('Por favor indique el tiempo estimado en salir de mantenimiento.');
+      return;
+    }
+    setMantSubmitting(true);
+    setMantMsg('');
+    try {
+      const res = await fetch('/api/supervisor-rutas/mantenimiento', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tipo_vehiculo: mantTipoVehiculo,
+          unidad: mantUnidad.trim(),
+          chofer: chofer.trim(),
+          supervisor: supervisor || 'Supervisor de Ruta',
+          motivo: mantMotivo.trim() || 'Mantenimiento preventivo / correctivo',
+          tiempo_estimado: mantTiempoEstimado.trim(),
+          fecha_estimada_salida: mantFechaEstimada
+        })
+      });
+      if (!res.ok) {
+        const errData = await res.json();
+        throw new Error(errData.error || 'No se pudo registrar el mantenimiento');
+      }
+      setMantMsg(`Vehículo "${mantUnidad.trim()}" reportado EN MANTENIMIENTO (salida est.: ${mantTiempoEstimado.trim()}).`);
+      setMantTiempoEstimado('');
+      setMantFechaEstimada('');
+      setMantMotivo('');
+      await loadMantenimientos();
+      setTimeout(() => setMantMsg(''), 6000);
+    } catch (err: any) {
+      alert('Error al reportar mantenimiento: ' + (err.message || 'Error'));
+    } finally {
+      setMantSubmitting(false);
+    }
+  };
+
+  const handleMarcarOperativo = async (id: string, unidadNombre: string) => {
+    if (!window.confirm(`¿Confirmar que la unidad "${unidadNombre}" ya salió de mantenimiento y está operativa?`)) return;
+    try {
+      const res = await fetch('/api/supervisor-rutas/mantenimiento', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id,
+          estado: 'Operativo',
+          cerrado_por: supervisor || 'Supervisor de Ruta'
+        })
+      });
+      if (res.ok) {
+        setMantMsg(`Vehículo "${unidadNombre}" marcado como OPERATIVO.`);
+        await loadMantenimientos();
+        setTimeout(() => setMantMsg(''), 5000);
+      }
+    } catch {
+      alert('Error al actualizar el estado del vehículo.');
+    }
+  };
+
+  const vehiculosEnMantenimiento = mantenimientos.filter((m) => m.estado === 'En Mantenimiento');
+  const historialMantenimientos = mantenimientos.filter((m) => m.estado !== 'En Mantenimiento');
+  const unidadActualEnMant = vehiculosEnMantenimiento.find(
+    (m) => (m.unidad || '').trim().toLowerCase() === (unidad || '').trim().toLowerCase()
+  );
 
   // 1. Verificar si ya tiene sesión activa de supervisor o admin
   useEffect(() => {
@@ -327,9 +424,11 @@ export default function SupervisorRutaPage() {
     alert('Sesión finalizada. El envío de ubicación satelital ha sido detenido.');
   };
 
-  // 4. Efecto al autenticarse: Cargar rutas, historial y GPS
+  // 4. Efecto al autenticarse: Cargar rutas, historial, mantenimientos y GPS
   useEffect(() => {
     if (!isAuth) return;
+
+    loadMantenimientos();
 
     // Cargar rutas existentes
     const loadRutas = async () => {
@@ -779,6 +878,311 @@ export default function SupervisorRutaPage() {
           </div>
         </div>
 
+        {/* SELECTOR DE MÓDULO: VIAJES vs MANTENIMIENTO */}
+        <div className="grid grid-cols-2 gap-2 bg-slate-900 border border-slate-800 p-1.5 rounded-2xl">
+          <button
+            type="button"
+            onClick={() => setActiveSection('viajes')}
+            className={`py-2.5 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+              activeSection === 'viajes'
+                ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+            }`}
+          >
+            <Truck className="w-4 h-4" /> Viajes y Descarga
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSection('mantenimiento')}
+            className={`py-2.5 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all ${
+              activeSection === 'mantenimiento'
+                ? 'bg-amber-600 text-white shadow-md shadow-amber-600/30'
+                : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+            }`}
+          >
+            <Wrench className="w-4 h-4" /> Mantenimiento
+            {vehiculosEnMantenimiento.length > 0 && (
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                activeSection === 'mantenimiento' ? 'bg-white text-amber-700' : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+              }`}>
+                {vehiculosEnMantenimiento.length}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {activeSection === 'mantenimiento' && (
+          <div className="space-y-4">
+            {mantMsg && (
+              <div className="p-3 bg-emerald-950/60 border border-emerald-800 text-emerald-300 rounded-xl text-xs flex items-center gap-2">
+                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                <span>{mantMsg}</span>
+              </div>
+            )}
+
+            {/* FORMULARIO REPORTE DE MANTENIMIENTO */}
+            <div className="bg-slate-900 border border-amber-500/30 rounded-2xl p-4 sm:p-5 shadow-xl space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div>
+                  <h2 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                    <Wrench className="w-4 h-4 text-amber-400" /> Reportar Vehículo en Mantenimiento
+                  </h2>
+                  <p className="text-[10px] sm:text-[11px] text-slate-400">
+                    Seleccione la unidad e indique el tiempo estimado para volver a operar
+                  </p>
+                </div>
+                <span className="bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-black px-2.5 py-1 rounded-full">
+                  Taller / Flota
+                </span>
+              </div>
+
+              <form onSubmit={handleReportarMantenimiento} className="space-y-3.5">
+                {/* TIPO DE VEHÍCULO */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 uppercase mb-1.5">
+                    Tipo de Vehículo <span className="text-red-400">*</span>
+                  </label>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                    {[
+                      { id: 'Compactadora', label: 'Compactadora', icon: '🚛' },
+                      { id: 'Trimoto', label: 'Trimoto', icon: '🛺' },
+                      { id: 'Volteo', label: 'Volteo', icon: '🚚' },
+                      { id: 'Barrido', label: 'Barrido', icon: '🧹' },
+                      { id: 'Desmalezamiento', label: 'Desmalez.', icon: '🌿' },
+                      { id: 'Limpieza', label: 'Limpieza', icon: '✨' }
+                    ].map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setMantTipoVehiculo(item.id as any);
+                          setMantUnidad(`${item.label} #01`);
+                        }}
+                        className={`py-2 px-1.5 rounded-xl text-xs font-bold border transition-all flex flex-col items-center gap-1 ${
+                          mantTipoVehiculo === item.id
+                            ? 'bg-amber-500/20 text-amber-300 border-amber-500 shadow-sm shadow-amber-500/20'
+                            : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700'
+                        }`}
+                      >
+                        <span className="text-base">{item.icon}</span>
+                        <span className="text-[9px] sm:text-[11px] font-bold truncate max-w-full">{item.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* SELECCIÓN DE VEHÍCULO / UNIDAD */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 uppercase mb-1.5">
+                    Vehículo / Unidad <span className="text-red-400">*</span>
+                  </label>
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      placeholder="Ej. Compactadora #01"
+                      value={mantUnidad}
+                      onChange={(e) => setMantUnidad(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-slate-600 focus:outline-none focus:border-amber-500 font-semibold"
+                      required
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        `${mantTipoVehiculo} #01`,
+                        `${mantTipoVehiculo} #02`,
+                        `${mantTipoVehiculo} #03`,
+                        `${mantTipoVehiculo} #04`
+                      ].map((u) => (
+                        <button
+                          key={u}
+                          type="button"
+                          onClick={() => setMantUnidad(u)}
+                          className={`text-[10px] font-bold px-2.5 py-1 rounded-lg border transition-colors ${
+                            mantUnidad === u
+                              ? 'bg-amber-500/20 text-amber-300 border-amber-500/60'
+                              : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          {u}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* TIEMPO ESTIMADO EN SALIR DE MANTENIMIENTO */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-amber-300 uppercase mb-1.5">
+                      Tiempo Estimado de Salida <span className="text-red-400">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej. 2 días, 4 horas, 1 semana..."
+                      value={mantTiempoEstimado}
+                      onChange={(e) => setMantTiempoEstimado(e.target.value)}
+                      className="w-full bg-slate-950 border border-amber-500/50 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-amber-200 font-bold placeholder-slate-600 focus:outline-none focus:border-amber-400"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-300 uppercase mb-1.5">
+                      Fecha Estimada de Salida (Opcional)
+                    </label>
+                    <input
+                      type="date"
+                      value={mantFechaEstimada}
+                      min={todayStr}
+                      onChange={(e) => setMantFechaEstimada(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                </div>
+
+                {/* ATAJOS RÁPIDOS DE TIEMPO ESTIMADO */}
+                <div className="flex flex-wrap gap-1.5">
+                  {['2 horas', '4 horas', '24 horas (1 día)', '2 días', '3 días', '1 semana'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setMantTiempoEstimado(preset)}
+                      className={`text-[10px] font-bold px-2.5 py-1 rounded-lg border transition-colors ${
+                        mantTiempoEstimado === preset
+                          ? 'bg-amber-500 text-slate-950 border-amber-400'
+                          : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-amber-300 hover:border-amber-500/40'
+                      }`}
+                    >
+                      <Clock className="w-3 h-3 inline mr-1" />
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+
+                {/* FALLA / MOTIVO */}
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-300 uppercase mb-1.5">
+                    Motivo / Falla Reportada <span className="text-red-400">*</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="Ej. Falla en sistema hidráulico, cambio de cauchos, mantenimiento de frenos..."
+                    value={mantMotivo}
+                    onChange={(e) => setMantMotivo(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl p-3 text-xs sm:text-sm text-white placeholder-slate-600 focus:outline-none focus:border-amber-500 resize-none"
+                    required
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={mantSubmitting}
+                  className="w-full bg-amber-600 hover:bg-amber-500 text-white font-black py-3.5 px-4 rounded-xl shadow-lg shadow-amber-600/30 active:scale-95 transition-all flex items-center justify-center gap-2 text-sm disabled:opacity-50"
+                >
+                  {mantSubmitting ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" /> Registrando Mantenimiento...
+                    </>
+                  ) : (
+                    <>
+                      <Wrench className="w-5 h-5" /> Reportar Vehículo en Mantenimiento
+                    </>
+                  )}
+                </button>
+              </form>
+            </div>
+
+            {/* VEHÍCULOS ACTUALMENTE EN MANTENIMIENTO */}
+            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                <h3 className="text-xs sm:text-sm font-black text-white uppercase flex items-center gap-2">
+                  <Wrench className="w-4 h-4 text-amber-400" /> En Mantenimiento Activo ({vehiculosEnMantenimiento.length})
+                </h3>
+                <button
+                  type="button"
+                  onClick={loadMantenimientos}
+                  className="p-1 hover:bg-slate-800 text-slate-400 hover:text-white rounded transition-colors"
+                  title="Refrescar"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${mantLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+
+              {vehiculosEnMantenimiento.length === 0 ? (
+                <div className="text-center py-6 text-slate-500 text-xs">
+                  No hay vehículos reportados en mantenimiento actualmente.
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {vehiculosEnMantenimiento.map((m) => (
+                    <div
+                      key={m.id}
+                      className="bg-slate-950 border border-amber-500/40 rounded-xl p-3.5 space-y-2"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-black text-white text-xs sm:text-sm">{m.unidad}</span>
+                            <span className="bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-black px-2 py-0.5 rounded-full">
+                              En Mantenimiento
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-300 mt-1">{m.motivo}</div>
+                          <div className="text-[10px] text-amber-300 font-bold mt-1 flex items-center gap-1.5 flex-wrap">
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>Tiempo estimado: {m.tiempo_estimado}</span>
+                            {m.fecha_estimada_salida && (
+                              <span className="text-slate-400 font-normal">• Salida est.: {m.fecha_estimada_salida}</span>
+                            )}
+                          </div>
+                          <div className="text-[9px] text-slate-500 mt-1">
+                            Reportado: {m.fecha_reporte} {m.hora_reporte} • Sup: {m.supervisor}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleMarcarOperativo(m.id, m.unidad)}
+                        className="w-full py-2 px-3 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <CheckCircle2 className="w-4 h-4" /> Marcar como Operativo (Salió de Mantenimiento)
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {historialMantenimientos.length > 0 && (
+                <div className="pt-3 border-t border-slate-800 space-y-2">
+                  <h4 className="text-[11px] font-bold text-slate-400 uppercase">
+                    Mantenimientos Finalizados Recientes ({historialMantenimientos.length})
+                  </h4>
+                  {historialMantenimientos.slice(0, 5).map((m) => (
+                    <div key={m.id} className="bg-slate-950/60 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between gap-2 text-[11px]">
+                      <div className="min-w-0">
+                        <span className="font-bold text-slate-200">{m.unidad}</span>
+                        <span className="text-slate-500 ml-2 text-[10px]">{m.motivo}</span>
+                      </div>
+                      <span className="shrink-0 bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[9px] font-bold px-2 py-0.5 rounded-full">
+                        Operativo {m.fecha_salida_real ? `(${m.fecha_salida_real})` : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeSection === 'viajes' && (
+        <>
+        {unidadActualEnMant && (
+          <div className="p-3 bg-amber-950/70 border border-amber-600/60 text-amber-200 rounded-xl text-xs flex items-start gap-2">
+            <Wrench className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <strong>{unidadActualEnMant.unidad}</strong> figura actualmente <strong>EN MANTENIMIENTO</strong> (tiempo estimado: <strong>{unidadActualEnMant.tiempo_estimado}</strong>).
+            </div>
+          </div>
+        )}
+
         {successMsg && (
           <div className="p-3 bg-emerald-950/60 border border-emerald-800 text-emerald-300 rounded-xl text-xs flex items-center gap-2 animate-fadeIn">
             <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
@@ -1142,6 +1546,8 @@ export default function SupervisorRutaPage() {
             </div>
           )}
         </div>
+        </>
+        )}
       </main>
 
       {/* FOOTER MÓVIL */}

@@ -13,7 +13,10 @@ import {
   FileSpreadsheet, 
   FileText,
   Radio,
-  ExternalLink
+  ExternalLink,
+  Wrench,
+  Clock,
+  CheckCircle2
 } from 'lucide-react';
 import * as xlsx from 'xlsx';
 import jsPDF from 'jspdf';
@@ -32,8 +35,10 @@ export default function SupervisorRutaReportView({ onBack }: { onBack: () => voi
   const [filtroUnidad, setFiltroUnidad] = useState('');
   const [filtroRuta, setFiltroRuta] = useState('');
 
-  // Pestaña actual: Listado de descargas / Sala Situacional en vivo
-  const [activeTab, setActiveTab] = useState<'descargas' | 'sala_situacional'>('descargas');
+  // Pestaña actual: Listado de descargas / Mantenimiento / Sala Situacional en vivo
+  const [activeTab, setActiveTab] = useState<'descargas' | 'mantenimiento' | 'sala_situacional'>('descargas');
+  const [mantenimientos, setMantenimientos] = useState<any[]>([]);
+  const [loadingMant, setLoadingMant] = useState(false);
   const [salaUnlocked, setSalaUnlocked] = useState(false);
   const [claveSala, setClaveSala] = useState('');
   const [errorClave, setErrorClave] = useState('');
@@ -68,9 +73,38 @@ export default function SupervisorRutaReportView({ onBack }: { onBack: () => voi
     }
   };
 
+  const loadMantenimientos = async () => {
+    setLoadingMant(true);
+    try {
+      const res = await fetch('/api/supervisor-rutas/mantenimiento');
+      if (res.ok) {
+        const data = await res.json();
+        setMantenimientos(Array.isArray(data) ? data : []);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoadingMant(false);
+    }
+  };
+
+  const handleMarcarOperativo = async (id: string, unidadNombre: string) => {
+    if (!window.confirm(`¿Marcar "${unidadNombre}" como OPERATIVO (salió de mantenimiento)?`)) return;
+    try {
+      const adminUser = localStorage.getItem('adminUser') || 'Administrador';
+      const res = await fetch('/api/supervisor-rutas/mantenimiento', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, estado: 'Operativo', cerrado_por: adminUser })
+      });
+      if (res.ok) loadMantenimientos();
+    } catch {}
+  };
+
   useEffect(() => {
     loadData();
     loadGpsUnits();
+    loadMantenimientos();
 
     // Auto-refresh GPS cada 15 segundos para sala situacional
     const interval = setInterval(() => {
@@ -239,7 +273,7 @@ export default function SupervisorRutaReportView({ onBack }: { onBack: () => voi
           </a>
 
           <button
-            onClick={() => { loadData(); loadGpsUnits(); }}
+            onClick={() => { loadData(); loadGpsUnits(); loadMantenimientos(); }}
             disabled={loading}
             className="px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 shadow-xs"
           >
@@ -260,6 +294,16 @@ export default function SupervisorRutaReportView({ onBack }: { onBack: () => voi
           }`}
         >
           <Scale className="w-4 h-4" /> Registro de Descargas y Viajes ({viajesFiltrados.length})
+        </button>
+        <button
+          onClick={() => setActiveTab('mantenimiento')}
+          className={`px-4 py-2 text-sm font-bold border-b-2 transition-all flex items-center gap-2 ${
+            activeTab === 'mantenimiento'
+              ? 'border-amber-600 text-amber-700 bg-amber-50/60'
+              : 'border-transparent text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Wrench className="w-4 h-4 text-amber-600" /> Mantenimiento de Flota ({mantenimientos.filter(m => m.estado === 'En Mantenimiento').length} activos)
         </button>
         <button
           onClick={() => {
@@ -504,6 +548,93 @@ export default function SupervisorRutaReportView({ onBack }: { onBack: () => voi
             </div>
           </div>
         </>
+      ) : activeTab === 'mantenimiento' ? (
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+          <div className="p-4 border-b border-slate-200 bg-amber-50/50 flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-black text-slate-800 flex items-center gap-2">
+                <Wrench className="w-4 h-4 text-amber-600" /> Control de Vehículos en Mantenimiento
+              </h2>
+              <p className="text-xs text-slate-500">
+                Unidades reportadas por los supervisores de ruta con su tiempo estimado de retorno
+              </p>
+            </div>
+            <button
+              onClick={loadMantenimientos}
+              disabled={loadingMant}
+              className="px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingMant ? 'animate-spin' : ''}`} /> Refrescar
+            </button>
+          </div>
+          {mantenimientos.length === 0 ? (
+            <div className="p-10 text-center text-slate-400 text-sm">
+              No hay reportes de mantenimiento registrados.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-100 border-b border-slate-200 text-slate-600 uppercase font-extrabold text-[10px]">
+                    <th className="py-3 px-4">Unidad / Tipo</th>
+                    <th className="py-3 px-3">Estado</th>
+                    <th className="py-3 px-3">Tiempo Estimado</th>
+                    <th className="py-3 px-3">Motivo / Falla</th>
+                    <th className="py-3 px-3">Reportado Por</th>
+                    <th className="py-3 px-4 text-center">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {mantenimientos.map((m) => (
+                    <tr key={m.id} className="hover:bg-slate-50">
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-slate-800">{m.unidad}</div>
+                        <div className="text-[10px] text-slate-500">{m.tipo_vehiculo}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-black border ${
+                          m.estado === 'En Mantenimiento'
+                            ? 'bg-amber-100 text-amber-800 border-amber-300'
+                            : 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        }`}>
+                          {m.estado}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-amber-700 flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5" /> {m.tiempo_estimado}
+                        </div>
+                        {m.fecha_estimada_salida && (
+                          <div className="text-[10px] text-slate-500">Salida est.: {m.fecha_estimada_salida}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-slate-700 max-w-xs">{m.motivo}</td>
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-700">{m.supervisor}</div>
+                        <div className="text-[10px] text-slate-400">{m.fecha_reporte} {m.hora_reporte}</div>
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        {m.estado === 'En Mantenimiento' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleMarcarOperativo(m.id, m.unidad)}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] inline-flex items-center gap-1"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Marcar Operativo
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-emerald-700 font-semibold">
+                            Operativo {m.fecha_salida_real ? `(${m.fecha_salida_real})` : ''}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       ) : (
         /* SALA SITUACIONAL EN TIEMPO REAL */
         <div className="space-y-4">
