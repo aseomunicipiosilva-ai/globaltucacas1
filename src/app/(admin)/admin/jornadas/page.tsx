@@ -548,6 +548,29 @@ export default function JornadasPage() {
     await persistirMapa(nextMap);
   };
 
+  const eliminarJornadaDia = async (fecha: string) => {
+    const dia = diasMap[fecha];
+    const desc = dia?.sector || dia?.actividad || fecha;
+    if (!confirm(`¿Seguro que deseas eliminar la jornada del ${fmtDDMM(fecha)} (${desc})?`)) return;
+    const nextMap: Record<string, DiaJornada> = {
+      ...diasMap,
+      [fecha]: {
+        fecha,
+        tipoActividad: '',
+        actividadPersonalizada: '',
+        sector: '',
+        actividad: '',
+        analistas: [],
+        metaComercios: 0,
+        notas: '',
+      },
+    };
+    setDiasMap(nextMap);
+    if (editingFecha === fecha) setEditingFecha(null);
+    if (reporteFecha === fecha) setReporteFecha(null);
+    await persistirMapa(nextMap);
+  };
+
   const abrirReporteDia = (fecha: string) => {
     const dia = diasMap[fecha];
     const rep = dia?.reporte;
@@ -1100,22 +1123,35 @@ export default function JornadasPage() {
                                       <UserPlus className="w-3 h-3" /> Sin analista
                                     </span>
                                   )}
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      abrirReporteDia(iso);
-                                    }}
-                                    className={`mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors ${
-                                      dia?.reporte
-                                        ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700'
-                                        : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-400 hover:text-emerald-700'
-                                    }`}
-                                    title="Redactar o descargar Reporte de Jornada (PDF / WhatsApp)"
-                                  >
-                                    <FileText className="w-3 h-3" />
-                                    {dia?.reporte ? `Informe (${dia.reporte.usuariosVisitados?.length || 0})` : 'Informe'}
-                                  </button>
+                                  <div className="mt-1 flex items-center justify-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        abrirReporteDia(iso);
+                                      }}
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors ${
+                                        dia?.reporte
+                                          ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700'
+                                          : 'bg-white text-slate-600 border-slate-200 hover:border-emerald-400 hover:text-emerald-700'
+                                      }`}
+                                      title="Redactar o descargar Reporte de Jornada (PDF / WhatsApp)"
+                                    >
+                                      <FileText className="w-3 h-3" />
+                                      {dia?.reporte ? `Informe (${dia.reporte.usuariosVisitados?.length || 0})` : 'Informe'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        eliminarJornadaDia(iso);
+                                      }}
+                                      className="inline-flex items-center justify-center p-1 rounded-lg bg-white text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 hover:border-rose-300 transition-colors"
+                                      title="Eliminar jornada de este día"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  </div>
                                 </div>
                               )}
                             </div>
@@ -1278,18 +1314,31 @@ export default function JornadasPage() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const f = editingFecha;
-                    setEditingFecha(null);
-                    if (f) abrirReporteDia(f);
-                  }}
-                  className="px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-extrabold hover:bg-emerald-100 inline-flex items-center gap-1.5"
-                >
-                  <FileText className="w-4 h-4" />
-                  Informe de Jornada
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const f = editingFecha;
+                      setEditingFecha(null);
+                      if (f) abrirReporteDia(f);
+                    }}
+                    className="px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-extrabold hover:bg-emerald-100 inline-flex items-center gap-1.5"
+                  >
+                    <FileText className="w-4 h-4" />
+                    Informe
+                  </button>
+                  {editingFecha && diasMap[editingFecha]?.actividad && (
+                    <button
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => eliminarJornadaDia(editingFecha)}
+                      className="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-extrabold hover:bg-rose-100 inline-flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      Eliminar
+                    </button>
+                  )}
+                </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
