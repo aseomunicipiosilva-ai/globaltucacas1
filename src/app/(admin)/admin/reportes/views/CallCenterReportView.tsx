@@ -63,6 +63,8 @@ interface CallCenterConfig {
   excluidos?: string[]; // usuarios excluidos del módulo de Call Center
 }
 
+const normUser = (s: string) => (s || '').replace(/^[A-Z]-/, '').trim().toLowerCase();
+
 export default function CallCenterReportView({ onBack }: { onBack?: () => void }) {
   const [activeTab, setActiveTab] = useState<'analistas' | 'morosos' | 'bitacora'>('analistas');
   const [llamadas, setLlamadas] = useState<any[]>([]);
@@ -464,8 +466,6 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
     await guardarConfiguracion(nextCfg);
     setAssignModalAnalista(null);
   };
-
-  const normUser = (s: string) => (s || '').replace(/^[A-Z]-/, '').trim().toLowerCase();
 
   // Construye los datos de llamadas y recaudación real dentro del rango [repFechaDesde, repFechaHasta]
   const buildDatosReporte = (usuarioFiltro?: string) => {
