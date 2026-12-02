@@ -105,23 +105,35 @@ const fmtDDMM = (iso: string) => {
   return parts.length === 3 ? `${parts[2]}/${parts[1]}` : iso;
 };
 
-// Construye las semanas Lunes-Viernes de un mes dado (year, monthIndex 0-11)
-function buildSemanasDelMes(year: number, monthIdx: number) {
+// Construye las semanas de un mes dado (Lunes-Viernes + opcional Sábado y/o Domingo)
+function buildSemanasDelMes(year: number, monthIdx: number, incluirSabado: boolean, incluirDomingo: boolean) {
   const daysInMonth = new Date(year, monthIdx + 1, 0).getDate();
+  const cols: { dow: number; label: string }[] = [
+    { dow: 1, label: 'LUNES' },
+    { dow: 2, label: 'MARTES' },
+    { dow: 3, label: 'MIÉRCOLES' },
+    { dow: 4, label: 'JUEVES' },
+    { dow: 5, label: 'VIERNES' },
+  ];
+  if (incluirSabado) cols.push({ dow: 6, label: 'SÁBADO' });
+  if (incluirDomingo) cols.push({ dow: 0, label: 'DOMINGO' });
+
   const weeks: { label: string; days: (string | null)[] }[] = [];
-  let currentWeek: (string | null)[] = [null, null, null, null, null]; // Lun..Vie
+  let currentWeek: (string | null)[] = cols.map(() => null);
   let hasAnyDay = false;
 
   for (let day = 1; day <= daysInMonth; day++) {
     const dt = new Date(year, monthIdx, day);
-    const dow = dt.getDay(); // 0=Dom, 1=Lun .. 5=Vie, 6=Sab
-    if (dow >= 1 && dow <= 5) {
-      if (dow === 1 && hasAnyDay) {
-        weeks.push({ label: '', days: currentWeek });
-        currentWeek = [null, null, null, null, null];
-        hasAnyDay = false;
-      }
-      currentWeek[dow - 1] = toIso(dt);
+    const dow = dt.getDay(); // 0=Dom, 1=Lun .. 6=Sab
+    // Nueva semana cada Lunes si ya veníamos acumulando días
+    if (dow === 1 && hasAnyDay) {
+      weeks.push({ label: '', days: currentWeek });
+      currentWeek = cols.map(() => null);
+      hasAnyDay = false;
+    }
+    const colIdx = cols.findIndex((c) => c.dow === dow);
+    if (colIdx !== -1) {
+      currentWeek[colIdx] = toIso(dt);
       hasAnyDay = true;
     }
   }
@@ -129,16 +141,19 @@ function buildSemanasDelMes(year: number, monthIdx: number) {
     weeks.push({ label: '', days: currentWeek });
   }
 
-  return weeks.map((w, idx) => {
-    const valid = w.days.filter(Boolean) as string[];
-    const first = valid[0] ? fmtDDMM(valid[0]) : '';
-    const last = valid[valid.length - 1] ? fmtDDMM(valid[valid.length - 1]) : '';
-    const rango = first && last && first !== last ? `DEL ${first} AL ${last}` : first;
-    return {
-      label: `SEMANA ${idx + 1} ${rango}`,
-      days: w.days
-    };
-  });
+  return {
+    headers: cols.map((c) => c.label),
+    weeks: weeks.map((w, idx) => {
+      const valid = w.days.filter(Boolean) as string[];
+      const first = valid[0] ? fmtDDMM(valid[0]) : '';
+      const last = valid[valid.length - 1] ? fmtDDMM(valid[valid.length - 1]) : '';
+      const rango = first && last && first !== last ? `DEL ${first} AL ${last}` : first;
+      return {
+        label: `SEMANA ${idx + 1} ${rango}`,
+        days: w.days
+      };
+    })
+  };
 }
 
 export default function JornadasPage() {
@@ -152,6 +167,8 @@ export default function JornadasPage() {
 
   const [selectedYear, setSelectedYear] = useState<number>(hoyDate.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState<number>(hoyDate.getMonth()); // 0..11
+  const [incluirSabado, setIncluirSabado] = useState<boolean>(false);
+  const [incluirDomingo, setIncluirDomingo] = useState<boolean>(false);
 
   // Mapa fecha (YYYY-MM-DD) -> DiaJornada
   const [diasMap, setDiasMap] = useState<Record<string, DiaJornada>>({});
@@ -274,7 +291,10 @@ export default function JornadasPage() {
     );
   };
 
-  const semanas = useMemo(() => buildSemanasDelMes(selectedYear, selectedMonth), [selectedYear, selectedMonth]);
+  const { headers: diasHeaderActivos, weeks: semanas } = useMemo(
+    () => buildSemanasDelMes(selectedYear, selectedMonth, incluirSabado, incluirDomingo),
+    [selectedYear, selectedMonth, incluirSabado, incluirDomingo]
+  );
   const mesPrefix = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-`;
 
   // Alertas automáticas: 1 día antes (MAÑANA) y HOY si tienen jornada programada SIN analistas asignados
@@ -349,7 +369,7 @@ export default function JornadasPage() {
         rows.push([
           `"${sem.label}"`,
           `"${iso}"`,
-          `"${DIAS_HEADER[idx]}"`,
+          `"${diasHeaderActivos[idx] || ''}"`,
           `"${inferTipoActividad(d) || ''}"`,
           `"${d?.sector || d?.actividad || ''}"`,
           `"${(d?.analistas || []).join(', ') || 'SIN ASIGNAR'}"`,
@@ -521,9 +541,32 @@ export default function JornadasPage() {
 
       {/* CRONOGRAMA MENSUAL POR SEMANAS (ESTILO TABLA VERDE OFICIAL) */}
       <div className="bg-white rounded-2xl shadow-md border border-slate-300 overflow-hidden">
-        {/* Encabezado verde principal del Mes */}
-        <div className="bg-[#007a00] text-white text-center py-3 px-4 font-black tracking-widest text-base sm:text-lg uppercase border-b border-emerald-900">
-          {MESES_ES[selectedMonth]} {selectedYear}
+        {/* Encabezado verde principal del Mes + checks Sábado / Domingo */}
+        <div className="bg-[#007a00] text-white py-3 px-4 border-b border-emerald-900 flex flex-wrap items-center justify-between gap-3">
+          <div className="hidden sm:block w-48" />
+          <div className="font-black tracking-widest text-base sm:text-lg uppercase text-center flex-1">
+            {MESES_ES[selectedMonth]} {selectedYear}
+          </div>
+          <div className="flex items-center gap-3 text-xs font-bold bg-black/20 px-3 py-1.5 rounded-xl border border-white/20">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={incluirSabado}
+                onChange={(e) => setIncluirSabado(e.target.checked)}
+                className="w-3.5 h-3.5 rounded accent-emerald-400"
+              />
+              Sábado
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={incluirDomingo}
+                onChange={(e) => setIncluirDomingo(e.target.checked)}
+                className="w-3.5 h-3.5 rounded accent-emerald-400"
+              />
+              Domingo
+            </label>
+          </div>
         </div>
 
         {isLoading ? (
@@ -540,22 +583,22 @@ export default function JornadasPage() {
                     {/* Franja verde de la Semana */}
                     <tr>
                       <td
-                        colSpan={5}
+                        colSpan={diasHeaderActivos.length}
                         className="bg-[#007a00] text-white text-center font-black text-xs sm:text-sm py-2 px-4 uppercase tracking-wide border-y border-emerald-900"
                       >
                         {sem.label}
                       </td>
                     </tr>
-                    {/* Encabezado Lunes a Viernes */}
+                    {/* Encabezado días activos */}
                     <tr className="bg-slate-50 border-b border-slate-300">
-                      {DIAS_HEADER.map((diaNombre, dIdx) => {
+                      {diasHeaderActivos.map((diaNombre, dIdx) => {
                         const iso = sem.days[dIdx];
                         const isHoy = iso === hoyStr;
                         const isManana = iso === mananaStr;
                         return (
                           <th
                             key={diaNombre}
-                            className={`w-1/5 py-2 px-2 text-center text-xs font-black border-r last:border-r-0 border-slate-300 ${
+                            className={`py-2 px-2 text-center text-xs font-black border-r last:border-r-0 border-slate-300 ${
                               isHoy
                                 ? 'bg-emerald-100 text-emerald-900'
                                 : isManana
@@ -582,7 +625,8 @@ export default function JornadasPage() {
                           return (
                             <td
                               key={dIdx}
-                              className="w-1/5 p-3 bg-slate-100/70 border-r last:border-r-0 border-slate-300 align-top"
+                              style={{ width: `${100 / diasHeaderActivos.length}%` }}
+                              className="p-3 bg-slate-100/70 border-r last:border-r-0 border-slate-300 align-top"
                             />
                           );
                         }
@@ -596,7 +640,8 @@ export default function JornadasPage() {
                           <td
                             key={iso}
                             onClick={() => abrirEditorDia(iso)}
-                            className={`w-1/5 p-3 border-r last:border-r-0 border-slate-300 align-top cursor-pointer transition-colors group ${
+                            style={{ width: `${100 / diasHeaderActivos.length}%` }}
+                            className={`p-3 border-r last:border-r-0 border-slate-300 align-top cursor-pointer transition-colors group ${
                               isAlertaUrgente
                                 ? 'bg-amber-50/90 hover:bg-amber-100/80'
                                 : actividad
