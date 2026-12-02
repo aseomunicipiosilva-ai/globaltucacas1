@@ -635,18 +635,41 @@ export default function DevModeModal({
       return;
     }
 
-    const codBase = String(inm.inmueble || inm.cod_cont || inm.id || 'GEN')
-      .trim()
-      .replace(/\s+/g, '-')
-      .toUpperCase();
+    const inmRaw = String(inm.inmueble || '').trim();
+    const codBase = /^I-\d+/i.test(inmRaw)
+      ? inmRaw.toUpperCase()
+      : String(inm.cod_cont || identidad || inm.id || 'GEN')
+          .trim()
+          .replace(/[^A-Z0-9-]/gi, '')
+          .toUpperCase();
 
-    const rowsToInsert = selectedMeses
-      .filter((mIdx) => !getFacturaForMonth(mesesYear, mIdx))
-      .map((mIdx) => {
+    const targetMonths = selectedMeses.filter((mIdx) => !getFacturaForMonth(mesesYear, mIdx));
+    if (targetMonths.length === 0) {
+      flashStatus('Los meses seleccionados ya tienen recibo asignado.');
+      return;
+    }
+
+    setSavingMeses(true);
+    try {
+      const candidateRefs = targetMonths.map((mIdx) => {
+        const mm = String(mIdx + 1).padStart(2, '0');
+        return `CM-${codBase}-${mm}-${mesesYear}`;
+      });
+      const { data: existingRefsData } = await supabase
+        .from('facturas')
+        .select('referencia')
+        .in('referencia', candidateRefs);
+      const takenRefs = new Set(((existingRefsData as any[]) || []).map((r) => String(r.referencia)));
+
+      const rowsToInsert = targetMonths.map((mIdx) => {
         const mm = String(mIdx + 1).padStart(2, '0');
         const lastDay = new Date(mesesYear, mIdx + 1, 0).getDate();
+        const baseRef = `CM-${codBase}-${mm}-${mesesYear}`;
+        const finalRef = takenRefs.has(baseRef)
+          ? `${baseRef}-${Date.now().toString().slice(-4)}`
+          : baseRef;
         return {
-          referencia: `CM-${codBase}-${mm}-${mesesYear}`,
+          referencia: finalRef,
           identidad,
           contribuyente,
           monto: montoCalculado.toFixed(2),
@@ -656,13 +679,6 @@ export default function DevModeModal({
         };
       });
 
-    if (rowsToInsert.length === 0) {
-      flashStatus('Los meses seleccionados ya tienen recibo asignado.');
-      return;
-    }
-
-    setSavingMeses(true);
-    try {
       const { data, error } = await supabase.from('facturas').insert(rowsToInsert).select();
       if (error) throw error;
       const inserted = (data as Record<string, any>[]) || [];
