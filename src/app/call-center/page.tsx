@@ -255,7 +255,7 @@ export default function CallCenterOperadorPage() {
       const [cfgRes, callsAll, facsPend, inmsAll, pagosMes, trabRes, bcvCfgRes, ajustesRes] = await Promise.all([
         supabase.from('sistema_config').select('valor').eq('id', 'call_center_config').maybeSingle(),
         supabase.from('servicios_especiales').select('*').ilike('referencia', 'CALL-%').order('created_at', { ascending: false }).limit(1000),
-        fetchAll('facturas', 'referencia, identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado'])),
+        fetchAll('facturas', 'referencia, identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado', 'Por Verificar'])),
         fetchAll('inmuebles', 'identidad, contribuyente, telefono, correo_electronico, direccion, sector, clasificacion, actividad_principal, cod_cont, inmueble, mmv_mes, cant_inmuebles, saldo_favor_bs, estado'),
         fetchAll('pagos_reportados', 'id, identidad, monto, estado, created_at, detalles', (q) =>
           q.in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado']).gte('created_at', `${monthPrefix}-01T00:00:00`)
@@ -960,12 +960,20 @@ export default function CallCenterOperadorPage() {
                   ) : (
                     morososFiltrados.map((m, i) => {
                       const ult = ultimaLlamadaPorId[m.identidad.trim().toUpperCase()];
+                      const tienePorVerificar = (m.recibos || []).some((r) => r.estado === 'Por Verificar');
                       return (
                         <tr key={m.identidad} className="hover:bg-purple-50/30 transition-colors">
                           <td className="py-3 px-4 font-mono text-slate-400">{i + 1}</td>
                           <td className="py-3 px-3">
                             <div className="font-bold text-slate-800">{m.contribuyente}</div>
-                            <div className="text-[10px] font-mono text-slate-500">{m.identidad}</div>
+                            <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                              <span className="text-[10px] font-mono text-slate-500">{m.identidad}</span>
+                              {tienePorVerificar && (
+                                <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">
+                                  Pago Web / Por Verificar
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-3 px-3 font-mono whitespace-nowrap">
                             {m.telefono !== '—' ? (

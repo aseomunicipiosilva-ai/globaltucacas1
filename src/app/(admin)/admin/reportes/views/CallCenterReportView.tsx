@@ -177,7 +177,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
       };
 
       const [facsPend, inmsTel, pagosDb] = await Promise.all([
-        fetchAll('facturas', 'identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado'])),
+        fetchAll('facturas', 'identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado', 'Por Verificar'])),
         fetchAll('inmuebles', 'identidad, telefono, contribuyente'),
         fetchAll('pagos_reportados', 'id, identidad, monto, banco, referencia, tipo, estado, created_at, detalles', (q) =>
           q.in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado'])
