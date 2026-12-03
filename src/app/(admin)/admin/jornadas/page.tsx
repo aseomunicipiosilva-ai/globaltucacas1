@@ -23,7 +23,9 @@ import {
   Trash2,
   Search,
   Clock,
-  MapPin
+  MapPin,
+  Camera,
+  Image as ImageIcon
 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import ExcelJS from 'exceljs';
@@ -31,6 +33,12 @@ import { logos } from '@/lib/logosBase64';
 import { supabase } from '@/lib/supabase';
 
 type TipoActividadJornada = '' | 'OFICINA' | 'VISITAS' | 'CENSO' | 'TAQUILLA MÓVIL' | 'OTROS';
+
+interface FotoReporte {
+  id: string;
+  dataUrl: string;
+  pie?: string;
+}
 
 interface ReporteJornada {
   horario: string;
@@ -40,7 +48,42 @@ interface ReporteJornada {
   resumen: string;
   usuariosVisitados: string[];
   observacionesCierre: string;
+  fotos?: FotoReporte[];
 }
+
+const comprimirImagenFile = (file: File, maxDim = 1100, quality = 0.76): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer la imagen'));
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onerror = () => reject(new Error('Formato de imagen no válido'));
+      img.onload = () => {
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(String(reader.result || ''));
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
 
 interface DiaJornada {
   fecha: string; // YYYY-MM-DD
@@ -332,6 +375,67 @@ const descargarReportePDF = (fecha: string, rep: ReporteJornada) => {
     y += 6;
   }
 
+  // Registro Fotográfico (si se cargaron fotos)
+  const fotos = (rep.fotos || []).filter((f) => f && f.dataUrl);
+  if (fotos.length > 0) {
+    checkPage(78);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(0, 100, 0);
+    doc.text(`REGISTRO FOTOGRÁFICO DE LA JORNADA (${fotos.length})`, marginX, y);
+    y += 2;
+    doc.setDrawColor(0, 122, 0);
+    doc.setLineWidth(0.4);
+    doc.line(marginX, y, marginX + contentW, y);
+    y += 6;
+
+    const gapX = 6;
+    const colW = (contentW - gapX) / 2;
+    const imgBoxH = 54;
+    const captionH = 9;
+    const cardH = imgBoxH + captionH + 4;
+
+    for (let i = 0; i < fotos.length; i += 2) {
+      checkPage(cardH + 4);
+      const pair = fotos.slice(i, i + 2);
+      pair.forEach((foto, colIdx) => {
+        const x = marginX + colIdx * (colW + gapX);
+        doc.setFillColor(248, 250, 252);
+        doc.setDrawColor(203, 213, 225);
+        doc.setLineWidth(0.25);
+        doc.roundedRect(x, y, colW, cardH, 2, 2, 'FD');
+
+        try {
+          const props = doc.getImageProperties(foto.dataUrl);
+          const maxW = colW - 4;
+          const maxH = imgBoxH - 2;
+          const ratio = props.width && props.height ? props.width / props.height : 4 / 3;
+          let drawW = maxW;
+          let drawH = drawW / ratio;
+          if (drawH > maxH) {
+            drawH = maxH;
+            drawW = drawH * ratio;
+          }
+          const ix = x + (colW - drawW) / 2;
+          const iy = y + 2 + (maxH - drawH) / 2;
+          const fmt = foto.dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+          doc.addImage(foto.dataUrl, fmt, ix, iy, drawW, drawH);
+        } catch {}
+
+        const pieTxt = (foto.pie || '').trim()
+          ? `Foto ${i + colIdx + 1}: ${foto.pie!.trim()}`
+          : `Foto ${i + colIdx + 1}`;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7.8);
+        doc.setTextColor(71, 85, 105);
+        const capLines = doc.splitTextToSize(pieTxt, colW - 6).slice(0, 2);
+        doc.text(capLines, x + colW / 2, y + imgBoxH + 4.5, { align: 'center' });
+      });
+      y += cardH + 4;
+    }
+    y += 2;
+  }
+
   // Firmas al pie
   checkPage(26);
   y = Math.max(y + 10, pageH - 34);
@@ -438,6 +542,8 @@ export default function JornadasPage() {
   const [repResumen, setRepResumen] = useState('');
   const [repVisitados, setRepVisitados] = useState<string[]>([]);
   const [repCierre, setRepCierre] = useState('');
+  const [repFotos, setRepFotos] = useState<FotoReporte[]>([]);
+  const [cargandoFotos, setCargandoFotos] = useState(false);
   const [nuevoUsuarioTxt, setNuevoUsuarioTxt] = useState('');
   const [busquedaContrib, setBusquedaContrib] = useState('');
   const [resultadosContrib, setResultadosContrib] = useState<{ id: string | number; contribuyente: string; identidad: string; sector?: string }[]>([]);
@@ -586,6 +692,7 @@ export default function JornadasPage() {
     );
     setRepVisitados(Array.isArray(rep?.usuariosVisitados) ? [...rep.usuariosVisitados] : []);
     setRepCierre(rep?.observacionesCierre || '');
+    setRepFotos(Array.isArray(rep?.fotos) ? [...rep.fotos] : []);
     setNuevoUsuarioTxt('');
     setBusquedaContrib('');
     setResultadosContrib([]);
@@ -642,6 +749,33 @@ export default function JornadasPage() {
     });
   };
 
+  const handleSubirFotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setCargandoFotos(true);
+    try {
+      const nuevas: FotoReporte[] = [];
+      for (const file of files) {
+        if (!file.type.startsWith('image/')) continue;
+        const dataUrl = await comprimirImagenFile(file, 1100, 0.76);
+        nuevas.push({
+          id: `foto_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          dataUrl,
+          pie: '',
+        });
+      }
+      if (nuevas.length > 0) {
+        setRepFotos((prev) => [...prev, ...nuevas]);
+      }
+    } catch (err) {
+      console.error('Error procesando fotos:', err);
+      alert('No se pudieron cargar algunas imágenes. Intenta con fotos JPG o PNG.');
+    } finally {
+      setCargandoFotos(false);
+      e.target.value = '';
+    }
+  };
+
   const construirObjetoReporteActual = (): ReporteJornada => ({
     horario: repHorario.trim(),
     zonaEjecutada: repZona.trim(),
@@ -650,6 +784,7 @@ export default function JornadasPage() {
     resumen: repResumen.trim(),
     usuariosVisitados: repVisitados.map((u) => u.trim()).filter(Boolean),
     observacionesCierre: repCierre.trim(),
+    fotos: repFotos,
   });
 
   const guardarReporteDia = async (cerrarDespues = false) => {
@@ -2121,6 +2256,78 @@ export default function JornadasPage() {
                   placeholder="Ej: Los 13 usuarios indicaron que pagarán parte de su deuda antes de finalizar el año 2026."
                   className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm text-slate-800 focus:outline-none focus:border-emerald-600"
                 />
+              </div>
+
+              {/* REGISTRO FOTOGRÁFICO PARA EL PDF */}
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="text-xs font-extrabold uppercase text-slate-700 flex items-center gap-1.5">
+                      <Camera className="w-4 h-4 text-emerald-700" />
+                      Registro Fotográfico ({repFotos.length})
+                    </label>
+                    <p className="text-[11px] text-slate-500">
+                      Las fotos cargadas se adjuntarán automáticamente en una galería dentro del informe PDF.
+                    </p>
+                  </div>
+                  <label className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs transition-colors">
+                    {cargandoFotos ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
+                    {cargandoFotos ? 'Procesando...' : 'Cargar Fotos'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={cargandoFotos}
+                      onChange={handleSubirFotos}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {repFotos.length === 0 ? (
+                  <div className="text-center py-5 border-2 border-dashed border-slate-300 rounded-xl text-xs text-slate-400">
+                    No hay fotos adjuntas todavía. Haz clic en <strong>Cargar Fotos</strong> para agregar evidencias de la jornada.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                    {repFotos.map((foto, idx) => (
+                      <div key={foto.id} className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs flex flex-col">
+                        <div className="relative aspect-[4/3] bg-slate-100">
+                          <img
+                            src={foto.dataUrl}
+                            alt={foto.pie || `Foto ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setRepFotos((prev) => prev.filter((f) => f.id !== foto.id))}
+                            className="absolute top-1.5 right-1.5 p-1 rounded-lg bg-rose-600/90 hover:bg-rose-700 text-white shadow-sm"
+                            title="Eliminar foto"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-md bg-slate-900/75 text-white text-[10px] font-bold">
+                            Foto {idx + 1}
+                          </span>
+                        </div>
+                        <div className="p-2">
+                          <input
+                            type="text"
+                            value={foto.pie || ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setRepFotos((prev) =>
+                                prev.map((f) => (f.id === foto.id ? { ...f, pie: val } : f))
+                              );
+                            }}
+                            placeholder="Descripción / pie de foto (opcional)"
+                            className="w-full text-[11px] border border-slate-200 rounded-lg px-2 py-1 text-slate-700 focus:outline-none focus:border-emerald-500"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
