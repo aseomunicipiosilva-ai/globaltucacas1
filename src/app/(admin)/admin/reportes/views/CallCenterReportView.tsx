@@ -1140,13 +1140,6 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
               </button>
               <button
                 type="button"
-                onClick={() => handleDescargarReportePDF()}
-                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs"
-              >
-                <FileText className="w-3.5 h-3.5" /> Reporte General PDF
-              </button>
-              <button
-                type="button"
                 onClick={() => handleDescargarReporteExcel()}
                 className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs"
               >
@@ -1257,14 +1250,6 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                                 title="Asignar meta y seleccionar usuarios morosos para este analista"
                               >
                                 <CheckSquare className="w-3.5 h-3.5" /> Asignar Morosos
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDescargarReportePDF(a.usuario)}
-                                className="px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px]"
-                                title="Descargar Reporte Profesional PDF de este analista"
-                              >
-                                PDF
                               </button>
                               <button
                                 type="button"
