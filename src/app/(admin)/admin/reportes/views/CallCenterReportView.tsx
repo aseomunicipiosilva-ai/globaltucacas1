@@ -86,6 +86,8 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
   const todayIso = new Date().toISOString().split('T')[0];
   const [repFechaDesde, setRepFechaDesde] = useState<string>(firstOfMonth);
   const [repFechaHasta, setRepFechaHasta] = useState<string>(todayIso);
+  const [loadingPagos, setLoadingPagos] = useState<boolean>(true);
+  const [contribNombreMapState, setContribNombreMapState] = useState<Record<string, string>>({});
 
   // Modal de Asignación de Metas y Selección de Morosos por Analista
   const [assignModalAnalista, setAssignModalAnalista] = useState<AnalistaRow | null>(null);
@@ -123,6 +125,88 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
   const [isSaving, setIsSaving] = useState(false);
 
   const currentUser = typeof window !== 'undefined' ? (localStorage.getItem('adminUser') || 'Analista') : 'Analista';
+
+  // Carga rápida y filtrada por período de pagos_reportados (evita escanear meses viejos / statement timeout)
+  const cargarPagosPeriodo = async (
+    desdeStr: string,
+    hastaStr: string,
+    nombreMapOverride?: Record<string, string>
+  ) => {
+    setLoadingPagos(true);
+    try {
+      const addDaysIso = (ymd: string, delta: number, endOfDay = false) => {
+        const d = new Date((ymd || todayIso) + 'T12:00:00Z');
+        if (isNaN(d.getTime())) return endOfDay ? '2099-12-31T23:59:59Z' : '2025-01-01T00:00:00Z';
+        d.setUTCDate(d.getUTCDate() + delta);
+        const y = d.getUTCFullYear();
+        const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(d.getUTCDate()).padStart(2, '0');
+        return `${y}-${m}-${day}T${endOfDay ? '23:59:59Z' : '00:00:00Z'}`;
+      };
+
+      const desdeIso = desdeStr ? addDaysIso(desdeStr, -10, false) : '2025-01-01T00:00:00Z';
+      const hastaIso = hastaStr ? addDaysIso(hastaStr, 2, true) : '2099-12-31T23:59:59Z';
+
+      const fetchPagosWithCols = async (cols: string) => {
+        let all: any[] = [];
+        let from = 0;
+        const chunkSize = 250;
+        while (true) {
+          let data: any[] | null = null;
+          let lastErr: any = null;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const res = await supabase
+              .from('pagos_reportados')
+              .select(cols)
+              .in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado'])
+              .gte('created_at', desdeIso)
+              .lte('created_at', hastaIso)
+              .order('created_at', { ascending: false })
+              .range(from, from + chunkSize - 1);
+            if (!res.error) {
+              data = res.data;
+              lastErr = null;
+              break;
+            }
+            lastErr = res.error;
+            await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+          }
+          if (lastErr) return { ok: false, rows: all };
+          if (!data || data.length === 0) break;
+          all = all.concat(data);
+          if (data.length < chunkSize) break;
+          from += chunkSize;
+        }
+        return { ok: true, rows: all };
+      };
+
+      // Intento principal con proyección JSONB (solo 3 campos livianos)
+      let resPagos = await fetchPagosWithCols(
+        'id, identidad, monto, banco, referencia, tipo, estado, created_at, monto_conciliado:detalles->>monto_conciliado, fecha_registro:detalles->>fecha_registro, fecha_transaccion:detalles->>fecha_transaccion'
+      );
+      // Fallback ultrarrápido sin detalles si Postgres estuviera bajo carga extrema
+      if (!resPagos.ok && resPagos.rows.length === 0) {
+        resPagos = await fetchPagosWithCols('id, identidad, monto, banco, referencia, tipo, estado, created_at');
+      }
+
+      const nameMap = nombreMapOverride || contribNombreMapState;
+      setPagosAprobados(
+        (resPagos.rows || []).map((p: any) => ({
+          ...p,
+          detalles: {
+            monto_conciliado: p.monto_conciliado,
+            fecha_registro: p.fecha_registro,
+            fecha_transaccion: p.fecha_transaccion,
+          },
+          _contribuyente: nameMap[(p.identidad || '').trim().toUpperCase()] || p.identidad,
+        }))
+      );
+    } catch (e) {
+      console.error('Error cargando pagos del período:', e);
+    } finally {
+      setLoadingPagos(false);
+    }
+  };
 
   const cargarTodo = async () => {
     setLoading(true);
@@ -193,35 +277,20 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         return all;
       };
 
-      // Cargar en 2 etapas ligeras para no saturar Postgres en frío y garantizar carga al primer intento
+      // Cargar facturas, inmuebles y pagos del período en paralelo
       const [facsPend, inmsTel] = await Promise.all([
         fetchAll('facturas', 'identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado', 'Por Verificar']), 1000),
         fetchAll('inmuebles', 'identidad, telefono, contribuyente', undefined, 1000),
       ]);
-
-      const pagosDb = await fetchAll(
-        'pagos_reportados',
-        'id, identidad, monto, banco, referencia, tipo, estado, created_at, monto_conciliado:detalles->>monto_conciliado, fecha_registro:detalles->>fecha_registro, fecha_transaccion:detalles->>fecha_transaccion',
-        (q) => q.in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado']),
-        300
-      );
 
       const contribNombreMap: Record<string, string> = {};
       inmsTel.forEach((i: any) => {
         const k = (i.identidad || '').trim().toUpperCase();
         if (k && i.contribuyente && !contribNombreMap[k]) contribNombreMap[k] = i.contribuyente;
       });
-      setPagosAprobados(
-        (pagosDb || []).map((p: any) => ({
-          ...p,
-          detalles: {
-            monto_conciliado: p.monto_conciliado,
-            fecha_registro: p.fecha_registro,
-            fecha_transaccion: p.fecha_transaccion,
-          },
-          _contribuyente: contribNombreMap[(p.identidad || '').trim().toUpperCase()] || p.identidad,
-        }))
-      );
+      setContribNombreMapState(contribNombreMap);
+
+      await cargarPagosPeriodo(repFechaDesde, repFechaHasta, contribNombreMap);
 
       const telMap: Record<string, string> = {};
       inmsTel.forEach((i: any) => {
@@ -732,6 +801,12 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
     cargarTodo();
   }, []);
 
+  useEffect(() => {
+    if (Object.keys(contribNombreMapState).length > 0) {
+      cargarPagosPeriodo(repFechaDesde, repFechaHasta, contribNombreMapState);
+    }
+  }, [repFechaDesde, repFechaHasta]);
+
   const handleGuardarLlamada = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!contribuyente.trim()) return alert('Ingrese el nombre del contribuyente.');
@@ -977,7 +1052,9 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                       Recaudado en Período
                     </span>
                     <span className="text-xl sm:text-2xl font-black font-mono text-emerald-300 leading-tight">
-                      Bs. {totalRecaudadoBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {loadingPagos
+                        ? 'Cargando...'
+                        : `Bs. ${totalRecaudadoBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                     </span>
                   </div>
                   <div className="text-right">
