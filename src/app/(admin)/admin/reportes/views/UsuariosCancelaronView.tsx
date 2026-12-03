@@ -50,7 +50,7 @@ export default function UsuariosCancelaronView({ onBack, pagos: pagosProp }: Pro
       while (hasMore) {
         const { data, error } = await supabase
           .from('pagos_reportados')
-          .select('id, identidad, monto, banco, referencia, tipo, estado, created_at, detalles')
+          .select('id, identidad, monto, banco, referencia, tipo, estado, created_at, monto_conciliado:detalles->>monto_conciliado, fecha_registro:detalles->>fecha_registro, fecha_banco:detalles->>fecha_banco, fecha_transaccion:detalles->>fecha_transaccion')
           .range(from, from + CHUNK_SIZE - 1);
 
         if (error) {
@@ -58,7 +58,17 @@ export default function UsuariosCancelaronView({ onBack, pagos: pagosProp }: Pro
           break;
         }
         if (data && data.length > 0) {
-          allPagos.push(...data);
+          allPagos.push(
+            ...data.map((p: any) => ({
+              ...p,
+              detalles: {
+                monto_conciliado: p.monto_conciliado,
+                fecha_registro: p.fecha_registro,
+                fecha_banco: p.fecha_banco,
+                fecha_transaccion: p.fecha_transaccion,
+              },
+            }))
+          );
           from += CHUNK_SIZE;
           if (data.length < CHUNK_SIZE) hasMore = false;
         } else {

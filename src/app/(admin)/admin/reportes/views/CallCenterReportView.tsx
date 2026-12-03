@@ -180,8 +180,10 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
       const [facsPend, inmsTel, pagosDb] = await Promise.all([
         fetchAll('facturas', 'identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado', 'Por Verificar'])),
         fetchAll('inmuebles', 'identidad, telefono, contribuyente'),
-        fetchAll('pagos_reportados', 'id, identidad, monto, banco, referencia, tipo, estado, created_at, detalles', (q) =>
-          q.in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado'])
+        fetchAll(
+          'pagos_reportados',
+          'id, identidad, monto, banco, referencia, tipo, estado, created_at, monto_conciliado:detalles->>monto_conciliado, fecha_registro:detalles->>fecha_registro, fecha_transaccion:detalles->>fecha_transaccion',
+          (q) => q.in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado'])
         ),
       ]);
 
@@ -193,6 +195,11 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
       setPagosAprobados(
         (pagosDb || []).map((p: any) => ({
           ...p,
+          detalles: {
+            monto_conciliado: p.monto_conciliado,
+            fecha_registro: p.fecha_registro,
+            fecha_transaccion: p.fecha_transaccion,
+          },
           _contribuyente: contribNombreMap[(p.identidad || '').trim().toUpperCase()] || p.identidad,
         }))
       );
