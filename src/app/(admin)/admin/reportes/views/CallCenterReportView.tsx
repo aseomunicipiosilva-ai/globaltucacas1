@@ -161,31 +161,50 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         } catch {}
       }
 
-      // Cargar morosos reales (facturas Pendiente / Abonado + teléfonos de inmuebles)
-      const fetchAll = async (table: string, cols: string, filterFn?: (q: any) => any) => {
+      // Helper paginado con reintentos automáticos y tamaño de lote configurable (evita statement timeout en carga inicial)
+      const fetchAll = async (
+        table: string,
+        cols: string,
+        filterFn?: (q: any) => any,
+        chunkSize = 1000
+      ) => {
         let all: any[] = [];
         let from = 0;
         while (true) {
-          let q = supabase.from(table).select(cols).range(from, from + 999);
-          if (filterFn) q = filterFn(q);
-          const { data, error } = await q;
-          if (error || !data || data.length === 0) break;
+          let data: any[] | null = null;
+          let lastErr: any = null;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            let q = supabase.from(table).select(cols).range(from, from + chunkSize - 1);
+            if (filterFn) q = filterFn(q);
+            const res = await q;
+            if (!res.error) {
+              data = res.data;
+              lastErr = null;
+              break;
+            }
+            lastErr = res.error;
+            await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+          }
+          if (lastErr || !data || data.length === 0) break;
           all = all.concat(data);
-          if (data.length < 1000) break;
-          from += 1000;
+          if (data.length < chunkSize) break;
+          from += chunkSize;
         }
         return all;
       };
 
-      const [facsPend, inmsTel, pagosDb] = await Promise.all([
-        fetchAll('facturas', 'identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado', 'Por Verificar'])),
-        fetchAll('inmuebles', 'identidad, telefono, contribuyente'),
-        fetchAll(
-          'pagos_reportados',
-          'id, identidad, monto, banco, referencia, tipo, estado, created_at, monto_conciliado:detalles->>monto_conciliado, fecha_registro:detalles->>fecha_registro, fecha_transaccion:detalles->>fecha_transaccion',
-          (q) => q.in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado'])
-        ),
+      // Cargar en 2 etapas ligeras para no saturar Postgres en frío y garantizar carga al primer intento
+      const [facsPend, inmsTel] = await Promise.all([
+        fetchAll('facturas', 'identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado', 'Por Verificar']), 1000),
+        fetchAll('inmuebles', 'identidad, telefono, contribuyente', undefined, 1000),
       ]);
+
+      const pagosDb = await fetchAll(
+        'pagos_reportados',
+        'id, identidad, monto, banco, referencia, tipo, estado, created_at, monto_conciliado:detalles->>monto_conciliado, fecha_registro:detalles->>fecha_registro, fecha_transaccion:detalles->>fecha_transaccion',
+        (q) => q.in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado']),
+        300
+      );
 
       const contribNombreMap: Record<string, string> = {};
       inmsTel.forEach((i: any) => {
