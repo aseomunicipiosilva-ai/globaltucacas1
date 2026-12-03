@@ -26,7 +26,7 @@ import {
   MapPin
 } from 'lucide-react';
 import jsPDF from 'jspdf';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import { logos } from '@/lib/logosBase64';
 import { supabase } from '@/lib/supabase';
 
@@ -780,71 +780,370 @@ export default function JornadasPage() {
     setSelectedMonth(dt.getMonth());
   };
 
-  const exportarExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const exportarExcel = async () => {
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'Global Rec — Global Green';
+    wb.created = new Date();
 
-    // Hoja 1: Vista Calendario Semanal
-    const calRows: string[][] = [
-      [`CRONOGRAMA MENSUAL DE JORNADAS DE CAMPO — ${MESES_ES[selectedMonth]} ${selectedYear}`],
-      [`Jornadas programadas: ${diasDelMesConActividad.length}   |   Con analista: ${diasConAnalistaMes.length}   |   Sin analista: ${diasSinAnalistaMes.length}`],
-      [],
-      ['SEMANA', ...diasHeaderActivos],
-    ];
+    const numCols = Math.max(1, diasHeaderActivos.length);
+    const colLetter = (n: number) => {
+      let s = '';
+      let x = n;
+      while (x > 0) {
+        const m = (x - 1) % 26;
+        s = String.fromCharCode(65 + m) + s;
+        x = Math.floor((x - 1) / 26);
+      }
+      return s;
+    };
+
+    const thinBorder: Partial<ExcelJS.Borders> = {
+      top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    };
+
+    const actPalette: Record<string, { fill: string; titleColor: string }> = {
+      OFICINA: { fill: 'FFF1F5F9', titleColor: 'FF334155' },
+      VISITAS: { fill: 'FFEFF6FF', titleColor: 'FF1E40AF' },
+      CENSO: { fill: 'FFECFDF5', titleColor: 'FF065F46' },
+      'TAQUILLA MÓVIL': { fill: 'FFFAF5FF', titleColor: 'FF6B21A8' },
+      OTROS: { fill: 'FFFFFBEB', titleColor: 'FF92400E' },
+    };
+
+    let logoId: number | null = null;
+    try {
+      if (logos.isma) {
+        logoId = wb.addImage({ base64: logos.isma, extension: 'png' });
+      }
+    } catch {}
+
+    // ════════════════════════════════════════════════════════════════
+    // HOJA 1: CALENDARIO MENSUAL VISUAL (LISTO PARA IMPRIMIR)
+    // ════════════════════════════════════════════════════════════════
+    const wsCal = wb.addWorksheet('Calendario Mensual', {
+      views: [{ showGridLines: false }],
+      pageSetup: {
+        orientation: 'landscape',
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 1,
+        margins: { left: 0.25, right: 0.25, top: 0.3, bottom: 0.3, header: 0.15, footer: 0.15 },
+      },
+    });
+
+    wsCal.columns = diasHeaderActivos.map(() => ({ width: numCols >= 6 ? 24 : 28 }));
+    const lastColCal = colLetter(numCols);
+
+    // Banner institucional
+    wsCal.mergeCells(`A1:${lastColCal}1`);
+    wsCal.getRow(1).height = 30;
+    const titleCell = wsCal.getCell('A1');
+    titleCell.value = `CRONOGRAMA MENSUAL DE JORNADAS DE CAMPO (CENSO) — ${MESES_ES[selectedMonth]} ${selectedYear}`;
+    titleCell.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
+    titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF007A00' } };
+    titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
+
+    wsCal.mergeCells(`A2:${lastColCal}2`);
+    wsCal.getRow(2).height = 20;
+    const subCell = wsCal.getCell('A2');
+    subCell.value = `Global Green / ISMA Municipio Silva   |   Jornadas Programadas: ${diasDelMesConActividad.length}   |   Con Analista: ${diasConAnalistaMes.length}   |   Sin Analista: ${diasSinAnalistaMes.length}`;
+    subCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF065F46' } };
+    subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
+    subCell.alignment = { vertical: 'middle', horizontal: 'center' };
+    subCell.border = { bottom: { style: 'medium', color: { argb: 'FF007A00' } } };
+
+    if (logoId !== null) {
+      wsCal.addImage(logoId, {
+        tl: { col: 0.08, row: 0.08 },
+        ext: { width: 88, height: 52 },
+      });
+    }
+
+    wsCal.getRow(3).height = 8;
+
+    let rIdx = 4;
     semanas.forEach((sem) => {
-      const row: string[] = [sem.label];
-      sem.days.forEach((iso) => {
+      // Franja verde oscura de semana
+      wsCal.mergeCells(`A${rIdx}:${lastColCal}${rIdx}`);
+      wsCal.getRow(rIdx).height = 20;
+      const semCell = wsCal.getCell(`A${rIdx}`);
+      semCell.value = sem.label;
+      semCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      semCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF006600' } };
+      semCell.alignment = { vertical: 'middle', horizontal: 'center' };
+      rIdx++;
+
+      // Sub-encabezado de días
+      const headRow = wsCal.getRow(rIdx);
+      headRow.height = 19;
+      sem.days.forEach((iso, cIdx) => {
+        const cell = headRow.getCell(cIdx + 1);
+        const isHoy = iso === hoyStr;
+        cell.value = iso
+          ? `${diasHeaderActivos[cIdx]}  ${fmtDDMM(iso)}${isHoy ? ' (HOY)' : ''}`
+          : diasHeaderActivos[cIdx];
+        cell.font = {
+          name: 'Calibri',
+          size: 9,
+          bold: true,
+          color: { argb: isHoy ? 'FF065F46' : iso ? 'FF334155' : 'FF94A3B8' },
+        };
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: isHoy ? 'FFD1FAE5' : iso ? 'FFF1F5F9' : 'FFF8FAFC' },
+        };
+        cell.alignment = { vertical: 'middle', horizontal: 'center' };
+        cell.border = thinBorder;
+      });
+      rIdx++;
+
+      // Cuerpo de cada día
+      const bodyRow = wsCal.getRow(rIdx);
+      bodyRow.height = 72;
+      sem.days.forEach((iso, cIdx) => {
+        const cell = bodyRow.getCell(cIdx + 1);
+        cell.border = thinBorder;
+        cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+
         if (!iso) {
-          row.push('');
+          cell.value = '';
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
           return;
         }
-        const d = diasMap[iso];
-        const tipo = inferTipoActividad(d);
-        const tipoTxt = tipo === 'OTROS' && d?.actividadPersonalizada ? d.actividadPersonalizada : tipo;
-        const sectorTxt = (d?.sector || d?.actividad || '').trim();
-        const analistasTxt = (d?.analistas || []).join(', ');
-        const lines: string[] = [fmtDDMM(iso)];
-        if (tipoTxt) lines.push(`[${tipoTxt}]`);
-        if (sectorTxt) lines.push(sectorTxt);
-        if (analistasTxt) lines.push(`Analistas: ${analistasTxt}`);
-        else if (sectorTxt) lines.push('Sin analista');
-        row.push(lines.join('\n'));
-      });
-      calRows.push(row);
-    });
-    const wsCal = XLSX.utils.aoa_to_sheet(calRows);
-    wsCal['!cols'] = [{ wch: 24 }, ...diasHeaderActivos.map(() => ({ wch: 28 }))];
-    XLSX.utils.book_append_sheet(wb, wsCal, 'Calendario');
 
-    // Hoja 2: Detalle por Día
-    const detRows: (string | number)[][] = [
-      ['Semana', 'Fecha', 'Día', 'Tipo Actividad', 'Sector / Lugar', 'Analistas Asignados', 'Visitados (Informe)', 'Notas'],
+        const d = diasMap[iso];
+        const hasAct = !!(d && ((d.sector || d.actividad || '').trim() !== '' || d.tipoActividad));
+        if (!hasAct) {
+          cell.value = '— Sin programar —';
+          cell.font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF94A3B8' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+          return;
+        }
+
+        const tipo = inferTipoActividad(d);
+        const tipoLabel = (tipo === 'OTROS' && d?.actividadPersonalizada ? d.actividadPersonalizada : tipo).toUpperCase();
+        const pal = actPalette[tipo] || actPalette.OTROS;
+        const sectorTxt = (d?.sector || d?.actividad || '').trim().toUpperCase();
+        const analistas = d?.analistas || [];
+        const visCount = d?.reporte?.usuariosVisitados?.length || 0;
+
+        const richText: ExcelJS.RichText[] = [];
+        if (tipoLabel) {
+          richText.push({
+            text: `[${tipoLabel}]\n`,
+            font: { name: 'Calibri', size: 8.5, bold: true, color: { argb: pal.titleColor } },
+          });
+        }
+        if (sectorTxt) {
+          richText.push({
+            text: `${sectorTxt}\n`,
+            font: { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } },
+          });
+        }
+        if (analistas.length > 0) {
+          richText.push({
+            text: analistas.join(' · '),
+            font: { name: 'Calibri', size: 8.5, bold: false, color: { argb: 'FF065F46' } },
+          });
+        } else {
+          richText.push({
+            text: '⚠ Sin analista asignado',
+            font: { name: 'Calibri', size: 8.5, bold: true, color: { argb: 'FFB45309' } },
+          });
+        }
+        if (visCount > 0) {
+          richText.push({
+            text: `\n✓ Informe: ${visCount} visitados`,
+            font: { name: 'Calibri', size: 8, bold: true, color: { argb: 'FF059669' } },
+          });
+        }
+
+        cell.value = { richText };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: pal.fill } };
+      });
+      rIdx++;
+
+      // Espacio entre semanas
+      wsCal.getRow(rIdx).height = 6;
+      rIdx++;
+    });
+
+    // Pie de página en Hoja 1
+    wsCal.mergeCells(`A${rIdx}:${lastColCal}${rIdx}`);
+    const footCal = wsCal.getCell(`A${rIdx}`);
+    footCal.value = `Global Rec — Cronograma Oficial de Jornadas de Campo (${MESES_ES[selectedMonth]} ${selectedYear})  |  Generado el ${new Date().toLocaleDateString('es-VE')}`;
+    footCal.font = { name: 'Calibri', size: 8.5, italic: true, color: { argb: 'FF64748B' } };
+    footCal.alignment = { horizontal: 'center', vertical: 'middle' };
+
+    // ════════════════════════════════════════════════════════════════
+    // HOJA 2: DETALLE OPERATIVO TABULAR (CON AUTOFILTRO Y TOTALES)
+    // ════════════════════════════════════════════════════════════════
+    const wsDet = wb.addWorksheet('Detalle Operativo', {
+      views: [{ state: 'frozen', ySplit: 4 }],
+      pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    });
+
+    wsDet.columns = [
+      { width: 26 }, // A: Semana
+      { width: 13 }, // B: Fecha
+      { width: 13 }, // C: Día
+      { width: 18 }, // D: Actividad
+      { width: 32 }, // E: Sector / Lugar
+      { width: 34 }, // F: Analistas Asignados
+      { width: 15 }, // G: Estado
+      { width: 16 }, // H: Visitados (Informe)
+      { width: 32 }, // I: Notas
     ];
+
+    wsDet.mergeCells('A1:I1');
+    wsDet.getRow(1).height = 28;
+    const dTitle = wsDet.getCell('A1');
+    dTitle.value = `DETALLE OPERATIVO DE JORNADAS DE CAMPO — ${MESES_ES[selectedMonth]} ${selectedYear}`;
+    dTitle.font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+    dTitle.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF007A00' } };
+    dTitle.alignment = { vertical: 'middle', horizontal: 'center' };
+
+    wsDet.mergeCells('A2:I2');
+    wsDet.getRow(2).height = 19;
+    const dSub = wsDet.getCell('A2');
+    dSub.value = `Global Green / ISMA Municipio Silva  |  Generado el ${new Date().toLocaleDateString('es-VE')}`;
+    dSub.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF065F46' } };
+    dSub.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
+    dSub.alignment = { vertical: 'middle', horizontal: 'center' };
+
+    if (logoId !== null) {
+      wsDet.addImage(logoId, {
+        tl: { col: 0.08, row: 0.06 },
+        ext: { width: 78, height: 46 },
+      });
+    }
+
+    wsDet.getRow(3).height = 8;
+
+    const detHeaders = [
+      'Semana', 'Fecha', 'Día', 'Tipo Actividad', 'Sector / Lugar',
+      'Analistas Asignados', 'Estado Equipo', 'Visitados (Inf.)', 'Notas',
+    ];
+    const hRow = wsDet.getRow(4);
+    hRow.height = 22;
+    detHeaders.forEach((h, idx) => {
+      const c = hRow.getCell(idx + 1);
+      c.value = h;
+      c.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F4C3A' } };
+      c.alignment = { vertical: 'middle', horizontal: 'center' };
+      c.border = thinBorder;
+    });
+
+    let dr = 5;
+    let totalVisitados = 0;
+    let totalProgramadas = 0;
     semanas.forEach((sem) => {
       sem.days.forEach((iso, idx) => {
         if (!iso) return;
         const d = diasMap[iso];
         const tipo = inferTipoActividad(d);
-        const tipoTxt = tipo === 'OTROS' && d?.actividadPersonalizada ? d.actividadPersonalizada : (tipo || '');
-        detRows.push([
+        const tipoTxt = tipo === 'OTROS' && d?.actividadPersonalizada ? d.actividadPersonalizada : (tipo || '—');
+        const sectorTxt = (d?.sector || d?.actividad || '').trim();
+        const hasAct = !!(sectorTxt || tipo);
+        if (hasAct) totalProgramadas++;
+        const analistas = d?.analistas || [];
+        const estado = !hasAct ? 'LIBRE' : analistas.length > 0 ? 'ASIGNADO' : 'SIN ASIGNAR';
+        const vis = d?.reporte?.usuariosVisitados?.length || 0;
+        totalVisitados += vis;
+
+        const row = wsDet.getRow(dr);
+        row.height = 21;
+        const vals = [
           sem.label,
           iso,
           diasHeaderActivos[idx] || '',
           tipoTxt,
-          d?.sector || d?.actividad || '',
-          (d?.analistas || []).join(', ') || 'SIN ASIGNAR',
-          d?.reporte?.usuariosVisitados?.length || 0,
+          sectorTxt || '—',
+          analistas.length > 0 ? analistas.join(', ') : (hasAct ? 'SIN ASIGNAR' : '—'),
+          estado,
+          vis,
           d?.notas || '',
-        ]);
+        ];
+        const zebra = dr % 2 === 0 ? 'FFF8FAFC' : 'FFFFFFFF';
+        vals.forEach((v, cIdx) => {
+          const cell = row.getCell(cIdx + 1);
+          cell.value = v;
+          cell.font = { name: 'Calibri', size: 9.5, color: { argb: 'FF1E293B' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: zebra } };
+          cell.border = thinBorder;
+          cell.alignment = {
+            vertical: 'middle',
+            horizontal: cIdx === 1 || cIdx === 2 || cIdx === 3 || cIdx === 6 || cIdx === 7 ? 'center' : 'left',
+            wrapText: true,
+          };
+          if (cIdx === 4 && hasAct) {
+            cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF0F172A' } };
+          }
+          if (cIdx === 6) {
+            if (estado === 'ASIGNADO') {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FAE5' } };
+              cell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FF065F46' } };
+            } else if (estado === 'SIN ASIGNAR') {
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
+              cell.font = { name: 'Calibri', size: 9, bold: true, color: { argb: 'FFB45309' } };
+            } else {
+              cell.font = { name: 'Calibri', size: 9, color: { argb: 'FF94A3B8' } };
+            }
+          }
+          if (cIdx === 7 && vis > 0) {
+            cell.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF059669' } };
+          }
+        });
+        dr++;
       });
     });
-    const wsDet = XLSX.utils.aoa_to_sheet(detRows);
-    wsDet['!cols'] = [
-      { wch: 24 }, { wch: 12 }, { wch: 12 }, { wch: 18 },
-      { wch: 30 }, { wch: 34 }, { wch: 16 }, { wch: 30 },
-    ];
-    XLSX.utils.book_append_sheet(wb, wsDet, 'Detalle');
 
-    XLSX.writeFile(wb, `Cronograma_Jornadas_${MESES_ES[selectedMonth]}_${selectedYear}.xlsx`);
+    // Fila de totales
+    const totRow = wsDet.getRow(dr);
+    totRow.height = 23;
+    wsDet.mergeCells(`A${dr}:F${dr}`);
+    const tLbl = totRow.getCell(1);
+    tLbl.value = `TOTALES DEL MES (${totalProgramadas} jornadas programadas)`;
+    tLbl.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F4C3A' } };
+    tLbl.alignment = { vertical: 'middle', horizontal: 'right' };
+
+    const tEst = totRow.getCell(7);
+    tEst.value = `${diasConAnalistaMes.length}/${diasDelMesConActividad.length} asig.`;
+    tEst.font = { name: 'Calibri', size: 9.5, bold: true, color: { argb: 'FF0F4C3A' } };
+    tEst.alignment = { vertical: 'middle', horizontal: 'center' };
+
+    const tVis = totRow.getCell(8);
+    tVis.value = totalVisitados;
+    tVis.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F4C3A' } };
+    tVis.alignment = { vertical: 'middle', horizontal: 'center' };
+
+    for (let c = 1; c <= 9; c++) {
+      const cell = totRow.getCell(c);
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
+      cell.border = {
+        top: { style: 'medium', color: { argb: 'FF007A00' } },
+        bottom: { style: 'medium', color: { argb: 'FF007A00' } },
+        left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      };
+    }
+
+    wsDet.autoFilter = { from: 'A4', to: `I${dr - 1}` };
+
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Cronograma_Jornadas_${MESES_ES[selectedMonth]}_${selectedYear}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const exportarCalendarioPDF = () => {
