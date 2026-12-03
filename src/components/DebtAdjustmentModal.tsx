@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Calculator, X, AlertCircle, Calendar, CheckSquare, Layers, Check } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Calculator, X, AlertCircle, Calendar, CheckSquare, Layers, Check, Building2 } from 'lucide-react';
 import { createClient } from '@supabase/supabase-js';
 import { useAppContext } from '@/store/AppContext';
 
@@ -32,6 +32,38 @@ export function DebtAdjustmentModal({ row, inmuebles, tcmmv, recibos, setFactura
   const [isProcessing, setIsProcessing] = useState(false);
   const [calculoDetalle, setCalculoDetalle] = useState<any>(null);
   const [dynamicTcmmv, setDynamicTcmmv] = useState<number>(tcmmv || 1);
+
+  const normId = (s: any) => String(s || '').replace(/[-.\s]/g, '').toUpperCase();
+
+  // Todas las cuentas contrato / inmuebles / actividades de este contribuyente
+  const cuentasContribuyente = useMemo(() => {
+    if (!row || !Array.isArray(inmuebles)) return [];
+    const targetId = normId(row.Identidad || row.identidad);
+    if (!targetId) return [];
+    return inmuebles.filter((i: any) => normId(i.identidad) === targetId);
+  }, [row, inmuebles]);
+
+  // 'ALL' o el id (String) de una Cuenta Contrato específica
+  const [selectedInmuebleId, setSelectedInmuebleId] = useState<string>('');
+
+  // Inicializar cuenta contrato seleccionada al abrir o cambiar de contribuyente
+  useEffect(() => {
+    if (cuentasContribuyente.length === 0) {
+      setSelectedInmuebleId('ALL');
+      return;
+    }
+    const rowCod = String(row?.CodCont || row?.cod_cont || row?.Codigo || '').trim().toUpperCase();
+    const matchByCod = rowCod
+      ? cuentasContribuyente.find((i: any) => String(i.cod_cont || '').trim().toUpperCase() === rowCod)
+      : null;
+    const initial = matchByCod || cuentasContribuyente[0];
+    setSelectedInmuebleId(String(initial.id));
+  }, [row, cuentasContribuyente]);
+
+  const cuentaSeleccionada = useMemo(() => {
+    if (!selectedInmuebleId || selectedInmuebleId === 'ALL') return null;
+    return cuentasContribuyente.find((i: any) => String(i.id) === selectedInmuebleId) || null;
+  }, [cuentasContribuyente, selectedInmuebleId]);
   
   useEffect(() => {
     // Fetch fresh rate just in case AppContext has a stale one
@@ -41,20 +73,24 @@ export function DebtAdjustmentModal({ row, inmuebles, tcmmv, recibos, setFactura
         if (data.tcmmv) setDynamicTcmmv(data.tcmmv);
       })
       .catch(console.error);
-      
+  }, []);
+
+  useEffect(() => {
     const calcView = async () => {
       try {
         let factorTotal = 0;
         let leyenda = '';
         const todasLasActividades = [...ordenanzaData.actividadesComerciales, ...ordenanzaData.actividadesIndustriales];
 
-        const misInmuebles = inmuebles.filter((i: any) => i.identidad === row.Identidad || i.identidad === row.identidad);
+        const targetInmuebles = cuentaSeleccionada ? [cuentaSeleccionada] : cuentasContribuyente;
 
-        if (misInmuebles.length > 0) {
-          const isCondominio = misInmuebles.some((i: any) => (parseInt(i.cant_inmuebles) || 1) > 1);
-          leyenda = isCondominio ? 'Condominio / Complejo Residencial' : misInmuebles.map((i: any) => i.actividad_principal || 'Residencial').join(', ');
+        if (targetInmuebles.length > 0) {
+          const isCondominio = targetInmuebles.some((i: any) => (parseInt(i.cant_inmuebles) || 1) > 1);
+          leyenda = cuentaSeleccionada
+            ? `${cuentaSeleccionada.cod_cont ? `[${cuentaSeleccionada.cod_cont}] ` : ''}${cuentaSeleccionada.actividad_principal || cuentaSeleccionada.clasificacion || 'Residencial'}${cuentaSeleccionada.inmueble ? ` — ${cuentaSeleccionada.inmueble}` : ''}`
+            : (isCondominio ? 'Condominio / Complejo Residencial (Consolidado)' : targetInmuebles.map((i: any) => i.actividad_principal || 'Residencial').join(', '));
           
-          misInmuebles.forEach((inm: any) => {
+          targetInmuebles.forEach((inm: any) => {
             const localFactor = parseFloat(inm.mmv_mes) || 0;
             const cant = parseInt(inm.cant_inmuebles) || 1;
             factorTotal += (localFactor * cant);
@@ -62,9 +98,10 @@ export function DebtAdjustmentModal({ row, inmuebles, tcmmv, recibos, setFactura
         }
         
         if (factorTotal === 0) {
-          const rowClasificacion = row.Clasificacion || row.tipo || 'Residencial';
-          const rowTipoResidencia = row.TipoResidencia || row.Actividad || row.actividad || '';
-          const rowActividadComercial = row.ActividadComercial || row.Actividad || row.actividad || '';
+          const src = cuentaSeleccionada || row;
+          const rowClasificacion = src.clasificacion || row.Clasificacion || row.tipo || 'Residencial';
+          const rowTipoResidencia = src.actividad_principal || row.TipoResidencia || row.Actividad || row.actividad || '';
+          const rowActividadComercial = src.actividad_principal || row.ActividadComercial || row.Actividad || row.actividad || '';
           const rowNivelMetraje = row.NivelMetraje || row.codigo || '';
 
           if (rowClasificacion === 'Residencial') {
@@ -92,7 +129,7 @@ export function DebtAdjustmentModal({ row, inmuebles, tcmmv, recibos, setFactura
       }
     };
     if (row) calcView();
-  }, [row, inmuebles]);
+  }, [row, cuentasContribuyente, cuentaSeleccionada, ordenanzaData]);
 
   // Generar lista de meses a crear según el modo
   const getMesesFinales = (): { mes: string; anio: string; emision: string; vencimiento: string }[] => {
@@ -153,22 +190,33 @@ export function DebtAdjustmentModal({ row, inmuebles, tcmmv, recibos, setFactura
       const rowIdentidad = row.Identidad || row.identidad;
       const rowContribuyente = row.Contribuyente || row.contribuyente || row.nombre;
 
-      // Obtener datos del inmueble para el código de referencia
-      const misInmuebles = inmuebles.filter((i: any) => 
-        (i.identidad || '').replace(/[-.\s]/g, '').toUpperCase() === (rowIdentidad || '').replace(/[-.\s]/g, '').toUpperCase()
-      );
-      const inm = misInmuebles[0] || {};
-      const rawCod = inm.cod_cont || row.CodCont || row.cod_cont || (rowIdentidad || '001');
-      const codRef = (rawCod.startsWith('N-') || rawCod.startsWith('I-')) ? rawCod.replace('-', '') : (rowIdentidad || '001').replace(/[^a-zA-Z0-9]/g, '');
+      // Obtener datos de la Cuenta Contrato seleccionada (o la primera si es consolidado)
+      const inm = cuentaSeleccionada || cuentasContribuyente[0] || {};
+      const rawCod = String(inm.cod_cont || row.CodCont || row.cod_cont || (rowIdentidad || '001')).trim();
+      const codRef = rawCod
+        ? rawCod.replace(/[^a-zA-Z0-9-]/g, '')
+        : (rowIdentidad || '001').replace(/[^a-zA-Z0-9]/g, '');
+      const codRefNoDash = codRef.replace(/-/g, '');
 
       // 1. Si reemplazar está activo, eliminar facturas pendientes anteriores
+      //    Si se eligió una Cuenta Contrato individual, solo reemplaza las de ESA cuenta contrato.
       if (reemplazarExistentes) {
-        const { error: delErr } = await supabase
-          .from('facturas')
-          .delete()
-          .or(`identidad.eq.${rowIdentidad},contribuyente.eq.${rowContribuyente}`)
-          .eq('estado', 'Pendiente');
-        if (delErr) console.warn('Aviso eliminando facturas pendientes previas:', delErr);
+        if (cuentaSeleccionada && cuentasContribuyente.length > 1) {
+          const { error: delErr } = await supabase
+            .from('facturas')
+            .delete()
+            .eq('identidad', rowIdentidad)
+            .eq('estado', 'Pendiente')
+            .or(`referencia.ilike.CM-${codRef}-%,referencia.ilike.CM-${codRefNoDash}-%`);
+          if (delErr) console.warn('Aviso eliminando facturas pendientes de la cuenta:', delErr);
+        } else {
+          const { error: delErr } = await supabase
+            .from('facturas')
+            .delete()
+            .or(`identidad.eq.${rowIdentidad},contribuyente.eq.${rowContribuyente}`)
+            .eq('estado', 'Pendiente');
+          if (delErr) console.warn('Aviso eliminando facturas pendientes previas:', delErr);
+        }
       }
 
       // 2. Insertar cada mes como factura separada e individual
@@ -202,32 +250,55 @@ export function DebtAdjustmentModal({ row, inmuebles, tcmmv, recibos, setFactura
         }
       }
 
-      // 3. Actualizar deuda_mmv en inmuebles
-      await supabase
-        .from('inmuebles')
-        .update({ 
-          deuda_mmv: deudaTotalMMV,
-          convenio_activo: false,
-          decreto_activo: false
-        })
-        .or(`identidad.eq.${rowIdentidad},contribuyente.eq.${rowContribuyente}`);
+      // 3. Actualizar deuda_mmv en inmuebles (solo la cuenta contrato elegida si aplica)
+      if (cuentaSeleccionada?.id) {
+        await supabase
+          .from('inmuebles')
+          .update({
+            deuda_mmv: deudaTotalMMV,
+            convenio_activo: false,
+            decreto_activo: false
+          })
+          .eq('id', cuentaSeleccionada.id);
+      } else {
+        await supabase
+          .from('inmuebles')
+          .update({
+            deuda_mmv: deudaTotalMMV,
+            convenio_activo: false,
+            decreto_activo: false
+          })
+          .or(`identidad.eq.${rowIdentidad},contribuyente.eq.${rowContribuyente}`);
+      }
 
       // 4. Actualizar store en AppContext
       if (setFacturas) {
-        const facturasRestantes = (recibos || []).filter((f: any) => 
-          !(reemplazarExistentes && f.contribuyente === rowContribuyente && f.estado === 'Pendiente')
-        );
+        const facturasRestantes = (recibos || []).filter((f: any) => {
+          if (!reemplazarExistentes || f.estado !== 'Pendiente') return true;
+          if (cuentaSeleccionada && cuentasContribuyente.length > 1) {
+            const refU = String(f.referencia || '').toUpperCase();
+            return !(
+              normId(f.identidad) === normId(rowIdentidad) &&
+              (refU.startsWith(`CM-${codRef.toUpperCase()}-`) || refU.startsWith(`CM-${codRefNoDash.toUpperCase()}-`))
+            );
+          }
+          return f.contribuyente !== rowContribuyente;
+        });
         setFacturas([...facturasNuevas, ...facturasRestantes]);
       }
+
+      const cuentaDesc = cuentaSeleccionada
+        ? `Cuenta Contrato ${rawCod} (${cuentaSeleccionada.actividad_principal || cuentaSeleccionada.clasificacion || 'Inmueble'})`
+        : 'Consolidado (todas las cuentas)';
 
       if (addAuditLog) {
         await addAuditLog(
           'AJUSTAR_DEUDA_SEPARADA',
-          `Deuda ajustada para ${rowContribuyente}: ${mesesACrear.length} meses creados individualmente (${deudaTotalBs.toFixed(2)} Bs)`
+          `Deuda ajustada para ${rowContribuyente} [${cuentaDesc}]: ${mesesACrear.length} meses creados individualmente (${deudaTotalBs.toFixed(2)} Bs)`
         );
       }
 
-      alert(`✅ Se generaron exitosamente ${mesesACrear.length} meses de deuda separados para ${rowContribuyente}. Ahora pueden ser cobrados o evaluados por decreto individualmente.`);
+      alert(`✅ Se generaron exitosamente ${mesesACrear.length} meses de deuda separados para ${rowContribuyente} (${cuentaDesc}).`);
       onClose();
       if (typeof window !== 'undefined') window.location.reload();
     } catch (e: any) {
@@ -262,6 +333,44 @@ export function DebtAdjustmentModal({ row, inmuebles, tcmmv, recibos, setFactura
             <p><span className="font-bold text-slate-700">Identidad / RIF:</span> {row.Identidad || row.identidad}</p>
             <p><span className="font-bold text-slate-700">Actividad / Clasificación:</span> {calculoDetalle.leyenda || 'General'}</p>
           </div>
+
+          {/* SELECTOR DE CUENTA CONTRATO / INMUEBLE */}
+          {cuentasContribuyente.length > 0 && (
+            <div className="bg-indigo-50/60 border border-indigo-200 rounded-lg p-3.5 space-y-1.5">
+              <label className="flex items-center gap-1.5 text-xs font-bold text-indigo-950 uppercase tracking-wide">
+                <Building2 className="w-4 h-4 text-indigo-600" />
+                Cuenta Contrato / Inmueble ({cuentasContribuyente.length})
+              </label>
+              <select
+                value={selectedInmuebleId}
+                onChange={(e) => setSelectedInmuebleId(e.target.value)}
+                className="w-full bg-white border border-indigo-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none"
+              >
+                {cuentasContribuyente.map((inm: any, idx: number) => {
+                  const fac = (parseFloat(inm.mmv_mes) || 0) * (parseInt(inm.cant_inmuebles) || 1);
+                  const cod = inm.cod_cont || `Inmueble #${idx + 1}`;
+                  const act = inm.actividad_principal || inm.clasificacion || 'General';
+                  const loc = inm.inmueble ? ` · ${inm.inmueble}` : '';
+                  const dir = inm.sector ? ` (${inm.sector})` : '';
+                  return (
+                    <option key={String(inm.id)} value={String(inm.id)}>
+                      {cod} — {act}{loc}{dir} [{fac.toFixed(2)} MMV/mes]
+                    </option>
+                  );
+                })}
+                {cuentasContribuyente.length > 1 && (
+                  <option value="ALL">
+                    Todas las cuentas consolidadas ({cuentasContribuyente.length} inmuebles)
+                  </option>
+                )}
+              </select>
+              {cuentasContribuyente.length > 1 && (
+                <p className="text-[11px] text-indigo-700 font-medium">
+                  Selecciona una Cuenta Contrato específica para agregar deuda solo a ese inmueble/actividad sin afectar las demás.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Tarifa y Tasa */}
           <div className="grid grid-cols-2 gap-3 text-xs">
