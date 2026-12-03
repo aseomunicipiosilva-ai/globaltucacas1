@@ -300,10 +300,20 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
       const nextAsig = { ...prev.asignaciones };
       if (!usuarioAnalista) {
         delete nextAsig[identidadMoroso];
-      } else {
-        nextAsig[identidadMoroso] = usuarioAnalista;
+        return { ...prev, asignaciones: nextAsig };
       }
-      return { ...prev, asignaciones: nextAsig };
+      nextAsig[identidadMoroso] = usuarioAnalista;
+      const uNorm = normUser(usuarioAnalista);
+      const totalAsignados = morosos.filter((m) => normUser(nextAsig[m.identidad] || '') === uNorm).length;
+      const metaPrev = prev.metas[usuarioAnalista] || { llamadasDiarias: 0, cobranzaBs: 0 };
+      const nextMetas =
+        totalAsignados > (metaPrev.llamadasDiarias || 0)
+          ? {
+              ...prev.metas,
+              [usuarioAnalista]: { ...metaPrev, llamadasDiarias: totalAsignados },
+            }
+          : prev.metas;
+      return { ...prev, metas: nextMetas, asignaciones: nextAsig };
     });
   };
 
@@ -445,7 +455,11 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
     ) {
       return;
     }
-    const emptyCfg: CallCenterConfig = { metas: {}, asignaciones: {} };
+    const emptyCfg: CallCenterConfig = {
+      metas: {},
+      asignaciones: {},
+      excluidos: ccConfig.excluidos || [],
+    };
     setCcConfig(emptyCfg);
     await guardarConfiguracion(emptyCfg);
     setConfigMsg('Metas y asignaciones reiniciadas correctamente.');
@@ -482,12 +496,15 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
       nextAsig[id] = u;
     });
 
+    const finalMetaLlamadas = Math.max(modalMetaLlamadas, modalSelectedIds.size);
     const nextCfg: CallCenterConfig = {
+      ...ccConfig,
       metas: {
         ...ccConfig.metas,
-        [u]: { llamadasDiarias: modalMetaLlamadas, cobranzaBs: modalMetaCobranza },
+        [u]: { llamadasDiarias: finalMetaLlamadas, cobranzaBs: modalMetaCobranza },
       },
       asignaciones: nextAsig,
+      excluidos: ccConfig.excluidos || [],
     };
     setCcConfig(nextCfg);
     await guardarConfiguracion(nextCfg);
@@ -1779,11 +1796,10 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
             if (next.has(id)) {
               next.delete(id);
             } else {
-              if (limiteMeta > 0 && next.size >= limiteMeta) {
-                alert(`Ya alcanzaste el límite de la meta mensual (${limiteMeta} morosos). Si deseas asignar más, aumenta primero el número de la Meta al Mes.`);
-                return prev;
-              }
               next.add(id);
+              if (next.size > modalMetaLlamadas) {
+                setModalMetaLlamadas(next.size);
+              }
             }
             return next;
           });
@@ -1944,24 +1960,18 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                   <tbody className="divide-y divide-slate-100">
                     {listaModal.slice(0, 250).map((m) => {
                       const checked = modalSelectedIds.has(m.identidad);
-                      const disabledRow = !checked && cupoLleno;
                       return (
                         <tr
                           key={m.identidad}
-                          onClick={() => !disabledRow && toggleId(m.identidad)}
-                          className={`transition-colors ${
-                            checked
-                              ? 'bg-purple-50/80 cursor-pointer'
-                              : disabledRow
-                              ? 'opacity-40 cursor-not-allowed bg-slate-50/50'
-                              : 'hover:bg-slate-50 cursor-pointer'
+                          onClick={() => toggleId(m.identidad)}
+                          className={`transition-colors cursor-pointer ${
+                            checked ? 'bg-purple-50/80' : 'hover:bg-slate-50'
                           }`}
                         >
                           <td className="py-2.5 px-4 text-center">
                             <input
                               type="checkbox"
                               checked={checked}
-                              disabled={disabledRow}
                               onChange={() => {}}
                               className="w-4 h-4 rounded border-slate-300 text-purple-600 focus:ring-purple-500"
                             />
