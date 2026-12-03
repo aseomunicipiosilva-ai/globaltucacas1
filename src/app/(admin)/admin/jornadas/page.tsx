@@ -37,6 +37,7 @@ type TipoActividadJornada = '' | 'OFICINA' | 'VISITAS' | 'CENSO' | 'TAQUILLA MÓ
 interface FotoReporte {
   id: string;
   dataUrl: string;
+  contribuyente?: string;
   pie?: string;
 }
 
@@ -422,32 +423,45 @@ const descargarReportePDF = (fecha: string, rep: ReporteJornada) => {
           doc.addImage(foto.dataUrl, fmt, ix, iy, drawW, drawH);
         } catch {}
 
-        const pieTxt = (foto.pie || '').trim()
-          ? `Foto ${i + colIdx + 1}: ${foto.pie!.trim()}`
-          : `Foto ${i + colIdx + 1}`;
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.8);
-        doc.setTextColor(71, 85, 105);
-        const capLines = doc.splitTextToSize(pieTxt, colW - 6).slice(0, 2);
-        doc.text(capLines, x + colW / 2, y + imgBoxH + 4.5, { align: 'center' });
+        const contribTxt = (foto.contribuyente || '').trim();
+        const pieTxt = (foto.pie || '').trim();
+        if (contribTxt) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8.2);
+          doc.setTextColor(15, 23, 42);
+          const cLines = doc.splitTextToSize(contribTxt, colW - 6).slice(0, 1);
+          doc.text(cLines, x + colW / 2, y + imgBoxH + 4.3, { align: 'center' });
+          if (pieTxt) {
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(7.2);
+            doc.setTextColor(71, 85, 105);
+            const pLines = doc.splitTextToSize(pieTxt, colW - 6).slice(0, 1);
+            doc.text(pLines, x + colW / 2, y + imgBoxH + 8.1, { align: 'center' });
+          }
+        } else {
+          const fallbackTxt = pieTxt || `Foto ${i + colIdx + 1}`;
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.8);
+          doc.setTextColor(71, 85, 105);
+          const capLines = doc.splitTextToSize(fallbackTxt, colW - 6).slice(0, 2);
+          doc.text(capLines, x + colW / 2, y + imgBoxH + 5, { align: 'center' });
+        }
       });
       y += cardH + 4;
     }
     y += 2;
   }
 
-  // Firmas al pie
+  // Firma única centrada al pie
   checkPage(26);
   y = Math.max(y + 10, pageH - 34);
   doc.setDrawColor(148, 163, 184);
-  doc.setLineWidth(0.3);
-  doc.line(marginX + 8, y, marginX + 76, y);
-  doc.line(pageW - marginX - 76, y, pageW - marginX - 8, y);
+  doc.setLineWidth(0.35);
+  doc.line(pageW / 2 - 42, y, pageW / 2 + 42, y);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text('Responsable de Jornada (Global Green)', marginX + 42, y + 4.5, { align: 'center' });
-  doc.text('Representante ISMA / Supervisión', pageW - marginX - 42, y + 4.5, { align: 'center' });
+  doc.setFontSize(9);
+  doc.setTextColor(51, 65, 85);
+  doc.text('Coordinación Global Green', pageW / 2, y + 5, { align: 'center' });
 
   doc.save(`Reporte_Jornada_${fecha}.pdf`);
 };
@@ -2310,7 +2324,24 @@ export default function JornadasPage() {
                             Foto {idx + 1}
                           </span>
                         </div>
-                        <div className="p-2">
+                        <div className="p-2 space-y-1.5">
+                          <select
+                            value={foto.contribuyente || ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setRepFotos((prev) =>
+                                prev.map((f) => (f.id === foto.id ? { ...f, contribuyente: val } : f))
+                              );
+                            }}
+                            className="w-full text-[11px] font-bold border border-emerald-300 bg-emerald-50/40 rounded-lg px-2 py-1 text-slate-800 focus:outline-none focus:border-emerald-600"
+                          >
+                            <option value="">— Seleccionar contribuyente —</option>
+                            {repVisitados.map((u, uIdx) => (
+                              <option key={`${u}_${uIdx}`} value={u}>
+                                {u}
+                              </option>
+                            ))}
+                          </select>
                           <input
                             type="text"
                             value={foto.pie || ''}
@@ -2320,7 +2351,7 @@ export default function JornadasPage() {
                                 prev.map((f) => (f.id === foto.id ? { ...f, pie: val } : f))
                               );
                             }}
-                            placeholder="Descripción / pie de foto (opcional)"
+                            placeholder="Observación o nombre manual (opcional)"
                             className="w-full text-[11px] border border-slate-200 rounded-lg px-2 py-1 text-slate-700 focus:outline-none focus:border-emerald-500"
                           />
                         </div>
