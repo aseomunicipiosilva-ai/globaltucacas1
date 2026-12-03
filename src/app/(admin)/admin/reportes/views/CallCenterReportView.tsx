@@ -929,12 +929,6 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setShowModal(true)}
-            className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
-          >
-            <Plus className="w-4 h-4" /> Registrar Nueva Llamada
-          </button>
-          <button
             onClick={exportarExcel}
             className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm transition-all"
           >
@@ -951,53 +945,74 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         </div>
       </div>
 
-      {/* TABLERO DE METAS Y AVANCE DIARIO POR ANALISTA (REQ-CC-03) */}
+      {/* TABLERO GERENCIAL DE RECAUDACIÓN CALL CENTER */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        {/* Tarjeta de Meta Mensual de Usuarios que Pagaron */}
-        <div className="md:col-span-2 bg-gradient-to-br from-purple-900 to-indigo-950 text-white p-5 rounded-3xl shadow-xl flex flex-col justify-between relative overflow-hidden">
-          <div className="flex items-center justify-between mb-2 z-10">
-            <span className="text-xs uppercase tracking-wider font-extrabold text-purple-300 flex items-center gap-1.5">
-              <TrendingUp className="w-4 h-4 text-purple-400" />
-              Meta Mensual de Usuarios que Pagaron ({currentUser})
-            </span>
-            <div className="flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded-lg text-xs">
-              <span className="text-[10px] text-purple-200">Meta Usuarios:</span>
-              <input
-                type="number"
-                min="1"
-                max="1000"
-                value={metaMesDisplay}
-                onChange={e => setMetaDiaria(parseInt(e.target.value) || 30)}
-                className="w-12 bg-transparent text-white font-bold text-center border-b border-purple-400 focus:outline-none"
-              />
-            </div>
-          </div>
+        {/* Tarjeta Principal: Monto Recaudado vs. Falta por Recaudar */}
+        {(() => {
+          const { resumenes } = buildDatosReporte();
+          const totalRecaudadoBs = resumenes.reduce((s, r) => s + (r.recaudadoBs || 0), 0);
+          const totalPorRecaudarBs = resumenes.reduce((s, r) => s + (r.deudaCarteraBs || 0), 0);
+          const totalPagosConc = resumenes.reduce((s, r) => s + (r.cantidadPagosRecaudados || 0), 0);
+          const totalUsrPagaron = resumenes.reduce((s, r) => s + (r.usuariosPagaron || 0), 0);
+          const totalMorososAsig = resumenes.reduce((s, r) => s + (r.morososAsignados || 0), 0);
+          const baseTotalBs = totalRecaudadoBs + totalPorRecaudarBs;
+          const pctRec = baseTotalBs > 0 ? Math.min(100, (totalRecaudadoBs / baseTotalBs) * 100) : 0;
 
-          <div className="my-2 z-10">
-            <div className="flex items-baseline justify-between mb-1">
-              <span className="text-3xl font-black text-white">{pagosHoy} <span className="text-sm font-semibold text-purple-300">/ {metaMesDisplay} usuarios pagaron</span></span>
-              <span className="text-2xl font-black text-emerald-400">{porcentajeAvance}%</span>
-            </div>
+          return (
+            <div className="md:col-span-2 bg-gradient-to-br from-purple-900 to-indigo-950 text-white p-5 rounded-3xl shadow-xl flex flex-col justify-between relative overflow-hidden">
+              <div className="flex items-center justify-between mb-2 z-10 gap-2">
+                <span className="text-xs uppercase tracking-wider font-extrabold text-purple-200 flex items-center gap-1.5">
+                  <TrendingUp className="w-4 h-4 text-emerald-400" />
+                  Recaudación Global Call Center
+                </span>
+                <span className="text-[10px] font-bold bg-white/10 text-purple-100 px-2.5 py-1 rounded-lg whitespace-nowrap">
+                  {repFechaDesde} al {repFechaHasta}
+                </span>
+              </div>
 
-            {/* Barra de progreso */}
-            <div className="w-full bg-purple-950/80 rounded-full h-3 border border-purple-700/50 overflow-hidden">
-              <div 
-                className={`h-full transition-all duration-500 rounded-full ${
-                  porcentajeAvance >= 100 
-                    ? 'bg-gradient-to-r from-emerald-500 to-teal-400' 
-                    : 'bg-gradient-to-r from-purple-500 to-indigo-400'
-                }`}
-                style={{ width: `${porcentajeAvance}%` }}
-              />
-            </div>
-          </div>
+              <div className="my-2 z-10 space-y-2.5">
+                <div className="grid grid-cols-2 gap-3 items-end">
+                  <div>
+                    <span className="block text-[10px] uppercase tracking-wide text-purple-300 font-bold">
+                      Recaudado en Período
+                    </span>
+                    <span className="text-xl sm:text-2xl font-black font-mono text-emerald-300 leading-tight">
+                      Bs. {totalRecaudadoBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="block text-[10px] uppercase tracking-wide text-purple-300 font-bold">
+                      Falta por Recaudar
+                    </span>
+                    <span className="text-base sm:text-lg font-black font-mono text-amber-200 leading-tight">
+                      Bs. {totalPorRecaudarBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </div>
 
-          <div className="flex items-center justify-between text-[11px] text-purple-300 z-10 pt-2 border-t border-purple-800/40">
-            <span>Llamadas Realizadas (Mes): <strong className="text-white">{totalHoy}</strong></span>
-            <span>Contactos Efectivos: <strong className="text-white">{efectivosHoy}</strong></span>
-            <span>Fecha: <strong>{new Date().toLocaleDateString('es-VE')}</strong></span>
-          </div>
-        </div>
+                {/* Barra de progreso limpia (sin animación) */}
+                <div>
+                  <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+                    <span className="text-purple-200">Avance sobre cartera asignada</span>
+                    <span className="text-emerald-300 font-mono">{pctRec.toFixed(1)}%</span>
+                  </div>
+                  <div className="w-full bg-purple-950/90 rounded-full h-3 border border-purple-700/50 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400"
+                      style={{ width: `${Math.max(pctRec > 0 ? 2 : 0, pctRec)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-purple-200 z-10 pt-2 border-t border-purple-800/50">
+                <span>Usuarios que Pagaron: <strong className="text-white">{totalUsrPagaron}</strong></span>
+                <span>Pagos Conciliados: <strong className="text-white">{totalPagosConc}</strong></span>
+                <span>Cartera: <strong className="text-white">{totalMorososAsig} morosos</strong></span>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Métrica 2: Contactos Efectivos Globales */}
         <div className="bg-white border border-slate-200 rounded-3xl p-5 shadow-xs flex flex-col justify-between">
