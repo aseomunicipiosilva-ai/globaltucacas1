@@ -1097,14 +1097,6 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
               </button>
               <button
                 type="button"
-                onClick={() => handleDescargarEstadisticoPDF()}
-                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs"
-                title="Descargar Reporte Estadístico Ejecutivo en PDF (método más efectivo, comportamiento de usuarios y recomendaciones)"
-              >
-                <TrendingUp className="w-3.5 h-3.5" /> Estadístico PDF
-              </button>
-              <button
-                type="button"
                 onClick={() => handleDescargarReportePDF()}
                 className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs"
               >
@@ -1222,14 +1214,6 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
                                 title="Asignar meta y seleccionar usuarios morosos para este analista"
                               >
                                 <CheckSquare className="w-3.5 h-3.5" /> Asignar Morosos
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDescargarEstadisticoPDF(a.usuario)}
-                                className="px-2 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 font-bold text-[11px]"
-                                title="Descargar Reporte Estadístico Profesional en PDF (canal más efectivo, comportamiento y recomendaciones)"
-                              >
-                                Estadístico PDF
                               </button>
                               <button
                                 type="button"
