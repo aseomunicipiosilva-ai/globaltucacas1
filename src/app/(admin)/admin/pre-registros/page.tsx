@@ -290,21 +290,8 @@ export default function PreRegistrosPage() {
       
       mainInmueble = newInmuebles?.[0];
 
-      // 2. Generate Recibo if debt > 0
-      if (deudaMMV > 0) {
-        const facturaData = {
-          referencia: `RECIB-${Math.floor(Math.random() * 1000000)}`,
-          identidad: rowToApprove.identidad,
-          contribuyente: rowToApprove.contribuyente,
-          monto: (deudaMMV * (tcmmv || 1)).toFixed(2), // We store in Bs for the recibo
-          emision: new Date().toISOString().split('T')[0],
-          vencimiento: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
-          estado: 'Pendiente'
-        };
-        const { data: newFactura, error: err2 } = await supabase.from('facturas').insert([facturaData]).select().single();
-        if (err2) throw err2;
-        if (newFactura) setFacturas([newFactura, ...recibos]);
-      }
+      // Nota: No se genera recibo RECIB- automático al aprobar el censo para evitar duplicar
+      // el mes con la mensualidad (CM-...) que genera el sistema.
 
       // 3. Delete from pre_registros
       const { error: err3 } = await supabase.from('pre_registros').delete().eq('id', rowToApprove.id);
