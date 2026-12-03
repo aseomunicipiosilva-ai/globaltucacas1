@@ -337,6 +337,33 @@ export default function PreRegistrosPage() {
     }
   };
 
+  const abrirDocumentoDigital = (rawDoc: string) => {
+    if (!rawDoc) return;
+    try {
+      const val = String(rawDoc).trim();
+      if (val.startsWith('data:')) {
+        const commaIdx = val.indexOf(',');
+        if (commaIdx === -1) return;
+        const header = val.slice(0, commaIdx);
+        const b64 = val.slice(commaIdx + 1);
+        const mimeMatch = header.match(/data:([^;]+)/i);
+        const mime = mimeMatch ? mimeMatch[1] : 'application/pdf';
+        const binStr = atob(b64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        const blob = new Blob([bytes], { type: mime });
+        const blobUrl = URL.createObjectURL(blob);
+        window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      } else {
+        window.open(val, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      console.error('Error abriendo documento:', err);
+      alert('No se pudo abrir el documento adjunto.');
+    }
+  };
+
   const columns = [
     { key: 'id', header: 'Ítem' },
     {
@@ -388,12 +415,15 @@ export default function PreRegistrosPage() {
         return docs.length > 0 ? (
           <div className="flex gap-1 flex-wrap">
             {docs.map(d => (
-              <a key={d.key} href={row[d.key]} target="_blank" rel="noopener noreferrer"
-                className="px-1.5 py-0.5 bg-blue-100 text-blue-700 text-[10px] font-bold rounded border border-blue-200 hover:bg-blue-200 transition-colors"
+              <button
+                key={d.key}
+                type="button"
+                onClick={() => abrirDocumentoDigital(row[d.key])}
+                className="px-1.5 py-0.5 bg-blue-100 text-blue-700 text-[10px] font-bold rounded border border-blue-200 hover:bg-blue-200 transition-colors cursor-pointer"
                 title={`Ver ${d.label}`}
               >
                 {d.label}
-              </a>
+              </button>
             ))}
           </div>
         ) : <span className="text-[10px] text-slate-400">Sin docs</span>;
@@ -665,22 +695,31 @@ export default function PreRegistrosPage() {
                     <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">Documentos Adjuntos Digitalizados</span>
                     <div className="flex gap-2 flex-wrap">
                       {rowToApprove.rif_doc && (
-                        <a href={rowToApprove.rif_doc} target="_blank" rel="noopener noreferrer"
-                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm transition-colors">
+                        <button
+                          type="button"
+                          onClick={() => abrirDocumentoDigital(rowToApprove.rif_doc)}
+                          className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+                        >
                           <FileText className="w-4 h-4" /> Ver RIF Digital
-                        </a>
+                        </button>
                       )}
                       {rowToApprove.cedula_doc && (
-                        <a href={rowToApprove.cedula_doc} target="_blank" rel="noopener noreferrer"
-                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm transition-colors">
+                        <button
+                          type="button"
+                          onClick={() => abrirDocumentoDigital(rowToApprove.cedula_doc)}
+                          className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+                        >
                           <FileText className="w-4 h-4" /> Ver Cédula Identidad
-                        </a>
+                        </button>
                       )}
                       {rowToApprove.patente_doc && (
-                        <a href={rowToApprove.patente_doc} target="_blank" rel="noopener noreferrer"
-                          className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm transition-colors">
+                        <button
+                          type="button"
+                          onClick={() => abrirDocumentoDigital(rowToApprove.patente_doc)}
+                          className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+                        >
                           <FileText className="w-4 h-4" /> Ver Patente / Ficha Catastral
-                        </a>
+                        </button>
                       )}
                     </div>
                   </div>
