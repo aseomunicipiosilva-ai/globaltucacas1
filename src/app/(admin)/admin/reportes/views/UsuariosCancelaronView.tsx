@@ -122,9 +122,9 @@ export default function UsuariosCancelaronView({ onBack, pagos: pagosProp }: Pro
   // Filtrar pagos por período (mes o rango de fechas)
   const pagosEnPeriodo = useMemo(() => {
     return pagosData.filter((p: any) => {
-      // Normalizar estado aprobado (case-insensitive y sin espacios)
+      // Normalizar estado aprobado o con diferencia conciliada (case-insensitive y sin espacios)
       const st = String(p.estado || '').trim().toLowerCase();
-      if (st !== 'aprobado') return false;
+      if (st !== 'aprobado' && st !== 'con diferencia') return false;
 
       // Obtener fecha del pago (priorizando created_at, o fecha_registro / fecha_banco de detalles)
       let rawFecha = p.created_at || '';
@@ -168,7 +168,12 @@ export default function UsuariosCancelaronView({ onBack, pagos: pagosProp }: Pro
       const nombreContrib = lookup?.nombre || p.contribuyente || rawId;
       const dirContrib = lookup?.direccion || 'Tucacas, Silva';
       const locales = lookup?.localesCount || 1;
-      const montoPago = parseFloat(p.monto || '0') || 0;
+      let det: any = {};
+      try {
+        det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {});
+      } catch {}
+      const mConc = parseFloat(det?.monto_conciliado);
+      const montoPago = (!isNaN(mConc) && mConc > 0) ? mConc : (parseFloat(p.monto || '0') || 0);
       const fechaPago = p.created_at ? p.created_at.split('T')[0] : '';
       const metodo = p.tipo || p.banco || 'Transferencia';
       const ref = p.referencia || p.id;
