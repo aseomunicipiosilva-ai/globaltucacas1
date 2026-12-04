@@ -2434,11 +2434,17 @@ export default function JornadasPage() {
                             className="w-full text-[11px] font-bold border border-emerald-300 bg-emerald-50/40 rounded-lg px-2 py-1 text-slate-800 focus:outline-none focus:border-emerald-600"
                           >
                             <option value="">— Seleccionar contribuyente —</option>
-                            {repVisitados.map((u, uIdx) => (
-                              <option key={`${u}_${uIdx}`} value={u}>
-                                {u}
-                              </option>
-                            ))}
+                            {repVisitados
+                              .filter(
+                                (u) =>
+                                  u === foto.contribuyente ||
+                                  !repFotos.some((other) => other.id !== foto.id && other.contribuyente === u)
+                              )
+                              .map((u, uIdx) => (
+                                <option key={`${u}_${uIdx}`} value={u}>
+                                  {u}
+                                </option>
+                              ))}
                           </select>
                           <input
                             type="text"
