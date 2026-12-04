@@ -45,6 +45,87 @@ function normalizarFormaPago(fp: string): 'PUNTO_VENTA' | 'TRANSFERENCIA' | 'EFE
   return 'OTRO';
 }
 
+const cleanDirRecibo = (raw?: string) => {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  // Evitar repetir "| Exacta: ..." si el texto después de "| Exacta:" es idéntico al anterior
+  const idx = s.indexOf('| Exacta:');
+  if (idx > 0) {
+    const a = s.slice(0, idx).trim();
+    const b = s.slice(idx + 9).trim();
+    if (a.toUpperCase() === b.toUpperCase()) return a;
+  }
+  return s;
+};
+
+/**
+ * Resuelve el inmueble/cuenta contrato y su dirección exacta a partir de las referencias
+ * de facturas (ej. CM-I-000536-06-2025, CM-N-97456-09-2026) para un contribuyente.
+ */
+export function resolverInmuebleYDireccionPorReferencias(
+  inmuebles: any[],
+  identidad: string,
+  refs: string[] = [],
+  fallbackDir = 'TUCACAS, MUNICIPIO SILVA, FALCÓN'
+): { inmuebleMatch: any | null; codContribuyente: string; domicilioFiscal: string } {
+  const norm = (s: any) => String(s || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+  const idNorm = norm(identidad);
+  const misInms = (inmuebles || []).filter((i: any) => norm(i.identidad) === idNorm);
+
+  if (misInms.length === 0) {
+    return {
+      inmuebleMatch: null,
+      codContribuyente: identidad || '',
+      domicilioFiscal: fallbackDir.toUpperCase(),
+    };
+  }
+
+  const matchedInms: any[] = [];
+  const seenIds = new Set<string>();
+
+  for (const ref of refs || []) {
+    const m = String(ref || '').trim().match(/^CM-(.+?)-\d{2}-\d{4}$/i);
+    if (!m) continue;
+    const refCodeNorm = norm(m[1]);
+    if (!refCodeNorm) continue;
+
+    const hit = misInms.find((inm: any) => {
+      const inmNorm = norm(inm.inmueble);
+      const codNorm = norm(inm.cod_cont);
+      return (inmNorm && inmNorm === refCodeNorm) || (codNorm && codNorm === refCodeNorm);
+    });
+
+    if (hit && !seenIds.has(String(hit.id))) {
+      seenIds.add(String(hit.id));
+      matchedInms.push(hit);
+    }
+  }
+
+  const primary = matchedInms[0] || misInms[0];
+  const dirsUnicas = Array.from(
+    new Set(
+      (matchedInms.length > 0 ? matchedInms : [primary])
+        .map((i: any) => cleanDirRecibo(i.direccion))
+        .filter(Boolean)
+        .map((d) => d.toUpperCase())
+    )
+  );
+
+  const codsUnicos = Array.from(
+    new Set(
+      (matchedInms.length > 0 ? matchedInms : [primary])
+        .map((i: any) => String(i.cod_cont || '').trim())
+        .filter(Boolean)
+    )
+  );
+
+  return {
+    inmuebleMatch: primary,
+    codContribuyente: codsUnicos.length > 0 ? codsUnicos.join(' / ') : (primary?.cod_cont || identidad || ''),
+    domicilioFiscal: dirsUnicas.length > 0 ? dirsUnicas.join(' / ') : fallbackDir.toUpperCase(),
+  };
+}
+
 // Hoja Letter Portrait: 216mm x 279mm
 // Márgenes 5mm → área útil: 206mm x 269mm
 // Media hoja (superior): 206mm x 134mm

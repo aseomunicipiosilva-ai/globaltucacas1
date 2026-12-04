@@ -2,7 +2,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { History, Download, Eye, FileText, Search, Printer, X, CheckCircle, RefreshCw } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { ReciboImprimible } from '@/components/ReciboImprimible';
+import { ReciboImprimible, resolverInmuebleYDireccionPorReferencias } from '@/components/ReciboImprimible';
 import { useAppContext } from '@/store/AppContext';
 
 export default function DocumentosPage() {
@@ -68,13 +68,10 @@ export default function DocumentosPage() {
     const refs: string[] = det.recibos || [];
     const montoTotal = Number(pago.monto || 0);
 
-    const matchInm = (inmuebles || []).find((i: any) => 
-      i.identidad === pago.identidad || 
-      (i.identidad && pago.identidad && i.identidad.replace(/-/g,'').toUpperCase() === pago.identidad.replace(/-/g,'').toUpperCase())
-    );
+    const { inmuebleMatch: matchInm, codContribuyente: codContResuelto, domicilioFiscal: domicilio } =
+      resolverInmuebleYDireccionPorReferencias(inmuebles || [], pago.identidad, refs);
 
     const razonSocial = matchInm?.contribuyente || localStorage.getItem('portal_user') || pago.identidad;
-    const domicilio = (matchInm?.direccion || 'TUCACAS, MUNICIPIO SILVA, FALCÓN').toUpperCase();
     const cajeroNombre = det.origen || det.cajero || pago.cajero || 'Taquilla Virtual';
 
     let conceptos: any[] = [];
@@ -110,7 +107,7 @@ export default function DocumentosPage() {
       reciboNo: reciboNum,
       controlWeb: `WEB-${reciboNum}`,
       fechaEmision: pago.created_at ? pago.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
-      codContribuyente: matchInm?.cod_cont || pago.identidad,
+      codContribuyente: codContResuelto || matchInm?.cod_cont || pago.identidad,
       razonSocial,
       domicilioFiscal: domicilio,
       rifCi: pago.identidad,

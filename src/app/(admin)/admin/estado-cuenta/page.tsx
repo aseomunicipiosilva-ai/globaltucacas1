@@ -6,7 +6,7 @@ import { useAppContext } from '@/store/AppContext';
 import { supabase } from '@/lib/supabase';
 import { logAudit } from '@/lib/audit';
 import tarifasData from '@/data/tarifas.json';
-import { ReciboImprimible } from '@/components/ReciboImprimible';
+import { ReciboImprimible, resolverInmuebleYDireccionPorReferencias } from '@/components/ReciboImprimible';
 
 export default function EstadoCuentaPage() {
   const { inmuebles, convenios } = useAppContext();
@@ -111,13 +111,10 @@ export default function EstadoCuentaPage() {
       (pago.referencia && pago.referencia.startsWith('DEC-'))
     );
 
-    const matchInm = (inmuebles || []).find((i: any) => 
-      i.identidad === pago.identidad || 
-      (i.identidad && pago.identidad && i.identidad.replace(/-/g,'').toUpperCase() === pago.identidad.replace(/-/g,'').toUpperCase())
-    );
+    const { inmuebleMatch: matchInm, codContribuyente: codContResuelto, domicilioFiscal: domicilio } =
+      resolverInmuebleYDireccionPorReferencias(inmuebles || [], pago.identidad, refs);
 
     const razonSocial = matchInm?.contribuyente || pago.identidad;
-    const domicilio = (matchInm?.direccion || 'TUCACAS, MUNICIPIO SILVA, FALCÓN').toUpperCase();
     const cajeroNombre = det.origen || det.cajero || pago.cajero || 'Cajero';
 
     if (isConvenioPago || modo === 'consolidado' || refs.length <= 1) {
@@ -213,7 +210,7 @@ export default function EstadoCuentaPage() {
         reciboNo: reciboNum,
         controlWeb: `WEB-${reciboNum}`,
         fechaEmision: pago.created_at ? pago.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
-        codContribuyente: matchInm?.cod_cont || pago.identidad,
+        codContribuyente: codContResuelto || matchInm?.cod_cont || pago.identidad,
         razonSocial,
         domicilioFiscal: domicilio,
         rifCi: pago.identidad,
@@ -242,13 +239,14 @@ export default function EstadoCuentaPage() {
           }
         }
         const refNum = (ref.replace(/\D/g, '') || String(idx + 1)).slice(-7).padStart(7, '0');
+        const indMatch = resolverInmuebleYDireccionPorReferencias(inmuebles || [], pago.identidad, [ref]);
         return {
           reciboNo: refNum,
           controlWeb: `WEB-${refNum}`,
           fechaEmision: pago.created_at ? pago.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
-          codContribuyente: matchInm?.cod_cont || pago.identidad,
-          razonSocial,
-          domicilioFiscal: domicilio,
+          codContribuyente: indMatch.codContribuyente || matchInm?.cod_cont || pago.identidad,
+          razonSocial: indMatch.inmuebleMatch?.contribuyente || razonSocial,
+          domicilioFiscal: indMatch.domicilioFiscal || domicilio,
           rifCi: pago.identidad,
           caja: cajeroNombre,
           conceptos: [{
