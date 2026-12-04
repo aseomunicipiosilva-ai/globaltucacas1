@@ -706,11 +706,53 @@ export default function JornadasPage() {
     );
     setRepVisitados(Array.isArray(rep?.usuariosVisitados) ? [...rep.usuariosVisitados] : []);
     setRepCierre(rep?.observacionesCierre || '');
-    setRepFotos(Array.isArray(rep?.fotos) ? [...rep.fotos] : []);
+    const inlineFotos = Array.isArray(rep?.fotos) ? [...rep.fotos] : [];
+    setRepFotos(inlineFotos);
     setNuevoUsuarioTxt('');
     setBusquedaContrib('');
     setResultadosContrib([]);
     setCopiadoOk(false);
+
+    // Cargar fotos guardadas de forma independiente para esta fecha (soporta lotes sin timeout)
+    (async () => {
+      setCargandoFotos(true);
+      try {
+        const { data: idxRow } = await supabase
+          .from('sistema_config')
+          .select('valor')
+          .eq('id', `jornada_fotos_${fecha}`)
+          .maybeSingle();
+        if (idxRow?.valor) {
+          const parsed = typeof idxRow.valor === 'string' ? JSON.parse(idxRow.valor) : idxRow.valor;
+          if (Array.isArray(parsed)) {
+            setRepFotos(parsed);
+          } else if (parsed && typeof parsed.chunks === 'number' && parsed.chunks > 0) {
+            const chunkIds = Array.from({ length: parsed.chunks }, (_, i) => `jornada_fotos_${fecha}_p${i}`);
+            const { data: chunkRows } = await supabase
+              .from('sistema_config')
+              .select('id, valor')
+              .in('id', chunkIds);
+            const byId = new Map<string, FotoReporte[]>();
+            (chunkRows || []).forEach((r: any) => {
+              try {
+                const arr = typeof r.valor === 'string' ? JSON.parse(r.valor) : r.valor;
+                if (Array.isArray(arr)) byId.set(r.id, arr);
+              } catch {}
+            });
+            const allFotos: FotoReporte[] = [];
+            chunkIds.forEach((cid) => {
+              const arr = byId.get(cid);
+              if (arr) allFotos.push(...arr);
+            });
+            setRepFotos(allFotos);
+          }
+        }
+      } catch (err) {
+        console.error('Error cargando fotos de la jornada:', err);
+      } finally {
+        setCargandoFotos(false);
+      }
+    })();
   };
 
   // Búsqueda rápida de contribuyentes en BD para agregarlos al reporte con 1 clic
@@ -771,7 +813,8 @@ export default function JornadasPage() {
       const nuevas: FotoReporte[] = [];
       for (const file of files) {
         if (!file.type.startsWith('image/')) continue;
-        const dataUrl = await comprimirImagenFile(file, 1100, 0.76);
+        // Compresión optimizada (720px / 0.62 JPEG ≈ 25-40KB por foto, nítida en PDF y ultrarrápida en BD)
+        const dataUrl = await comprimirImagenFile(file, 720, 0.62);
         nuevas.push({
           id: `foto_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           dataUrl,
@@ -801,12 +844,50 @@ export default function JornadasPage() {
     fotos: repFotos,
   });
 
+  // Guarda las fotos de una fecha en lotes pequeños (3 fotos por registro) para evitar statement timeout
+  const persistirFotosFecha = async (fecha: string, fotos: FotoReporte[]) => {
+    const CHUNK = 3;
+    const chunks: FotoReporte[][] = [];
+    for (let i = 0; i < fotos.length; i += CHUNK) {
+      chunks.push(fotos.slice(i, i + CHUNK));
+    }
+    for (let i = 0; i < chunks.length; i++) {
+      const { error } = await supabase
+        .from('sistema_config')
+        .upsert(
+          { id: `jornada_fotos_${fecha}_p${i}`, valor: JSON.stringify(chunks[i]) },
+          { onConflict: 'id' }
+        );
+      if (error) throw error;
+    }
+    const { error: idxErr } = await supabase
+      .from('sistema_config')
+      .upsert(
+        { id: `jornada_fotos_${fecha}`, valor: JSON.stringify({ chunks: chunks.length, total: fotos.length }) },
+        { onConflict: 'id' }
+      );
+    if (idxErr) throw idxErr;
+  };
+
   const guardarReporteDia = async (cerrarDespues = false) => {
     if (!reporteFecha) return null;
     const repObj = construirObjetoReporteActual();
+    const { fotos: _omitFotos, ...repSinFotos } = repObj;
     const existing = diasMap[reporteFecha];
+
+    // Limpiar también cualquier foto inline vieja en otros días del mapa para mantener el cronograma ultraliviano
+    const cleanMap: Record<string, DiaJornada> = {};
+    Object.entries(diasMap).forEach(([k, v]) => {
+      if (v?.reporte?.fotos && v.reporte.fotos.length > 0) {
+        const { fotos: _f, ...restRep } = v.reporte;
+        cleanMap[k] = { ...v, reporte: restRep };
+      } else {
+        cleanMap[k] = v;
+      }
+    });
+
     const nextMap: Record<string, DiaJornada> = {
-      ...diasMap,
+      ...cleanMap,
       [reporteFecha]: {
         fecha: reporteFecha,
         tipoActividad: existing?.tipoActividad || (repObj.zonaEjecutada ? 'VISITAS' : ''),
@@ -815,18 +896,35 @@ export default function JornadasPage() {
         analistas: existing?.analistas || [],
         metaComercios: existing?.metaComercios || 0,
         notas: existing?.notas || '',
-        reporte: repObj,
+        reporte: repSinFotos,
       },
     };
     setDiasMap(nextMap);
+
+    // 1. Guardar cronograma liviano (sin base64)
     await persistirMapa(nextMap);
+
+    // 2. Guardar fotos por separado en lotes pequeños
+    if (repFotos.length > 0 || existing?.reporte) {
+      try {
+        await persistirFotosFecha(reporteFecha, repFotos);
+      } catch (err: any) {
+        console.error('Error guardando fotos:', err);
+        alert('El texto del informe se guardó, pero hubo un error guardando las fotos en la nube: ' + (err.message || err));
+      }
+    }
+
     if (cerrarDespues) setReporteFecha(null);
     return repObj;
   };
 
   const handleDescargarPDF = async () => {
     if (!reporteFecha) return;
-    const repObj = (await guardarReporteDia(false)) || construirObjetoReporteActual();
+    const repObj = construirObjetoReporteActual();
+    // Descargar el PDF primero o tras guardar sin bloquear por errores de red
+    try {
+      await guardarReporteDia(false);
+    } catch {}
     descargarReportePDF(reporteFecha, repObj);
   };
 
