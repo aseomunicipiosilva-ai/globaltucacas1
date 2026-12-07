@@ -96,13 +96,18 @@ export default function DatosContribuyentePage() {
           });
         });
 
-        // 3. Servicios Especiales
+        // 3. Servicios Especiales (excluyendo llamadas internas de Call Center CALL- y viajes VJ-)
         const { data: servs } = await supabase
           .from('servicios_especiales')
           .select('*')
           .or(`identidad.eq.${doc},identidad.eq.${idClean},identidad.eq.${idDash}`);
 
-        (servs || []).forEach(s => {
+        (servs || [])
+          .filter((s: any) => {
+            const ref = String(s.referencia || '').toUpperCase();
+            return !ref.startsWith('CALL-') && !ref.startsWith('VJ-');
+          })
+          .forEach(s => {
           events.push({
             id: `serv-${s.id}`,
             fecha: s.fecha,

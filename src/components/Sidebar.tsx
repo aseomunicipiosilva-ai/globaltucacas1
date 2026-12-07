@@ -242,7 +242,7 @@ export default function Sidebar() {
         supabase.from('pre_registros').select('id', { count: 'exact' }).order('id', { ascending: false }).limit(1),
         supabase.from('pagos_reportados').select('id', { count: 'exact' }).eq('estado', 'Por Verificar').order('id', { ascending: false }).limit(1),
         supabase.from('reclamos').select('id', { count: 'exact' }).eq('estado', 'Pendiente').order('id', { ascending: false }).limit(1),
-        supabase.from('servicios_especiales').select('id, tipo, estado, codigo').eq('estado', 'Pendiente').order('id', { ascending: false }).limit(100),
+        supabase.from('servicios_especiales').select('id, tipo, estado, referencia, origen').eq('estado', 'Pendiente').neq('origen', 'supervisor_ruta').not('referencia', 'ilike', 'CALL-%').not('referencia', 'ilike', 'VJ-%').order('id', { ascending: false }).limit(100),
       ]);
 
       const next: Record<string, NotifInfo> = {};
@@ -279,8 +279,8 @@ export default function Sidebar() {
       next['/admin/buzon'] = { count: recCount, signature: `${recCount}:${recTopId}` };
 
       const servList = ((servRes.data as any[]) || []).filter((s) => {
-        const cod = String(s.codigo || '').toUpperCase();
-        return !cod.startsWith('CALL-') && !cod.startsWith('VJ-');
+        const ref = String(s.referencia || '').toUpperCase();
+        return !ref.startsWith('CALL-') && !ref.startsWith('VJ-');
       });
       const extraordinarios = servList.filter((s) => String(s.tipo || '').toLowerCase().includes('extraordinario'));
       const especiales = servList.filter((s) => !String(s.tipo || '').toLowerCase().includes('extraordinario'));

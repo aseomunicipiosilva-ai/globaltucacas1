@@ -45,9 +45,17 @@ export default function ServiciosEspecialesReportView({ onBack }: { onBack: () =
         .from('servicios_especiales')
         .select('*')
         .neq('origen', 'supervisor_ruta')
-        .not('referencia', 'like', 'VJ-%')
+        .not('referencia', 'ilike', 'VJ-%')
+        .not('referencia', 'ilike', 'CALL-%')
         .order('fecha', { ascending: false });
-      if (data) setServicios(data as ServicioRecord[]);
+      if (data) {
+        const clean = (data as ServicioRecord[]).filter((s) => {
+          const ref = String(s.referencia || '').toUpperCase();
+          const desc = String(s.descripcion || '').toLowerCase();
+          return !ref.startsWith('CALL-') && !ref.startsWith('VJ-') && !desc.includes('call center');
+        });
+        setServicios(clean);
+      }
     } catch (e) {
       console.error('Error al cargar servicios:', e);
     }

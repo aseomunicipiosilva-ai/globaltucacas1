@@ -12,7 +12,8 @@ export async function GET() {
       .from('servicios_especiales')
       .select('*')
       .neq('origen', 'supervisor_ruta')
-      .not('referencia', 'like', 'VJ-%')
+      .not('referencia', 'ilike', 'VJ-%')
+      .not('referencia', 'ilike', 'CALL-%')
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -20,7 +21,12 @@ export async function GET() {
       console.error('Error fetching servicios:', error);
       return NextResponse.json([]);
     }
-    return NextResponse.json(data || []);
+    const clean = (data || []).filter((s: any) => {
+      const ref = String(s.referencia || '').toUpperCase();
+      const desc = String(s.descripcion || '').toLowerCase();
+      return !ref.startsWith('CALL-') && !ref.startsWith('VJ-') && !desc.includes('call center');
+    });
+    return NextResponse.json(clean);
   } catch {
     return NextResponse.json([]);
   }

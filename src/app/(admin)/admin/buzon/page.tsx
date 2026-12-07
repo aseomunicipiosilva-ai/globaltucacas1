@@ -26,11 +26,13 @@ export default function BuzonSolicitudesPage() {
         .order('created_at', { ascending: false });
 
       // 2. Cargar servicios especiales (extraordinario, visto_bueno, inspeccion, etc.)
-      // Excluyendo viajes operativos de camiones / vertedero de supervisor_ruta
+      // Excluyendo viajes operativos de camiones / vertedero (VJ-) y llamadas de Call Center (CALL-)
       const { data: dbServicios } = await supabase
         .from('servicios_especiales')
         .select('*')
         .neq('origen', 'supervisor_ruta')
+        .not('referencia', 'ilike', 'VJ-%')
+        .not('referencia', 'ilike', 'CALL-%')
         .order('created_at', { ascending: false });
 
       const listaCombinada: any[] = [];
