@@ -96,14 +96,17 @@ export default function DondePagarPage() {
             baseMonto = parseFloat(ajuste.monto);
           }
         } else if (tcmmv > 0 && f.referencia?.startsWith('CM-') && f.estado !== 'Abonado') {
+          const refNorm = String(f.referencia || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
           let targetInms = misInmuebles.filter((inm: any) => {
-            const inmName = (inm.inmueble || '').toLowerCase();
-            const isGeneric = inmName.startsWith('inmueble') || inmName.startsWith('local');
-            return !isGeneric && (
-              (inm.inmueble && (f.referencia || '').includes(inm.inmueble)) ||
-              (inm.cod_cont && (f.referencia || '').includes(inm.cod_cont))
-            );
+            const inmNorm = String(inm.inmueble || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+            return inmNorm.length >= 3 && inmNorm !== 'PRINCIPAL' && refNorm.includes(inmNorm);
           });
+          if (targetInms.length === 0) {
+            targetInms = misInmuebles.filter((inm: any) => {
+              const codNorm = String(inm.cod_cont || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+              return codNorm.length >= 3 && refNorm.includes(codNorm);
+            });
+          }
           if (targetInms.length === 0) targetInms = misInmuebles;
 
           let monthlyMMV = 0;

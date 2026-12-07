@@ -199,14 +199,17 @@ export default function CajaPage() {
         baseMonto = parseFloat(ajuste.monto);
       }
     } else if (r?.referencia?.startsWith('CM-') && r?.estado !== 'Abonado' && tasaActual > 0) {
+      const refNorm = String(r.referencia || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
       let targetInms = userInms.filter((inm: any) => {
-        const inmName = (inm.inmueble || '').toLowerCase();
-        const isGeneric = inmName.startsWith('inmueble') || inmName.startsWith('local');
-        return !isGeneric && (
-          (inm.inmueble && (r.referencia || '').includes(inm.inmueble)) ||
-          (inm.cod_cont && (r.referencia || '').includes(inm.cod_cont))
-        );
+        const inmNorm = String(inm.inmueble || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+        return inmNorm.length >= 3 && inmNorm !== 'PRINCIPAL' && refNorm.includes(inmNorm);
       });
+      if (targetInms.length === 0) {
+        targetInms = userInms.filter((inm: any) => {
+          const codNorm = String(inm.cod_cont || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+          return codNorm.length >= 3 && refNorm.includes(codNorm);
+        });
+      }
       if (targetInms.length === 0) targetInms = userInms;
 
       let monthlyMMV = 0;
@@ -313,14 +316,17 @@ export default function CajaPage() {
       originalMonto = parseFloat(ajuste.monto);
     } else if (r.referencia?.startsWith('CM-') && tasaActual > 0) {
       const userInms = inmuebles.filter((i: any) => (i.identidad || '').replace(/-/g,'').toUpperCase() === (foundUser?.Identidad || '').replace(/-/g,'').toUpperCase() && i.estado !== 'Eliminado');
+      const refNorm = String(r.referencia || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
       let targetInms = userInms.filter((inm: any) => {
-        const inmName = (inm.inmueble || '').toLowerCase();
-        const isGeneric = inmName.startsWith('inmueble') || inmName.startsWith('local');
-        return !isGeneric && (
-          (inm.inmueble && r.referencia.includes(inm.inmueble)) ||
-          (inm.cod_cont && r.referencia.includes(inm.cod_cont))
-        );
+        const inmNorm = String(inm.inmueble || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+        return inmNorm.length >= 3 && inmNorm !== 'PRINCIPAL' && refNorm.includes(inmNorm);
       });
+      if (targetInms.length === 0) {
+        targetInms = userInms.filter((inm: any) => {
+          const codNorm = String(inm.cod_cont || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+          return codNorm.length >= 3 && refNorm.includes(codNorm);
+        });
+      }
       if (targetInms.length === 0) targetInms = userInms;
       let monthlyMMV = 0;
       targetInms.forEach((inm: any) => {
