@@ -364,6 +364,18 @@ export default function CajaPage() {
     const montoBase = parseFloat(String(s?.monto || '0').replace(/[^\d.]/g, '')) || 0;
     if (!tasaActual || tasaActual <= 0 || montoBase <= 0) return montoBase;
     
+    // Si es una Multa / Sanción de la Ordenanza, recalcular dinámicamente a la tasa TCMV-BCV del día
+    if (s?.tipo === 'multa' || String(s?.referencia || '').toUpperCase().startsWith('MULTA-')) {
+      try {
+        const meta = typeof s.notas === 'string' ? JSON.parse(s.notas) : (s.notas || {});
+        const mmv = parseFloat(String(meta?.monto_mmv || '0')) || 0;
+        const intereses = parseFloat(String(meta?.intereses_bs || '0')) || 0;
+        if (mmv > 0 && tasaActual > 0) {
+          return parseFloat((mmv * tasaActual + intereses).toFixed(2));
+        }
+      } catch {}
+    }
+
     // Si el servicio es extraordinario (mes adicional), calcular exactamente como un mes de tarifa * viajes
     if (s?.tipo === 'extraordinario' && foundUser) {
       const userInms = inmuebles.filter((i: any) =>
@@ -779,18 +791,39 @@ export default function CajaPage() {
         setSelectedRecibos([]);
       }
 
-      // Cargar servicios especiales pendientes (EXCLUYENDO registros internos de Call Center CALL-)
-      const { data: servEsp } = await supabase
-        .from('servicios_especiales')
-        .select('*')
-        .or(`identidad.eq.${user.Identidad},identidad.eq.${cleanFullDoc}`)
-        .eq('estado', 'Pendiente');
+      // Cargar servicios especiales y multas pendientes (EXCLUYENDO registros internos de Call Center CALL- y viajes VJ-)
+      const [{ data: servEsp }, { data: multaCfgRow }] = await Promise.all([
+        supabase
+          .from('servicios_especiales')
+          .select('*')
+          .or(`identidad.eq.${user.Identidad},identidad.eq.${cleanFullDoc}`)
+          .eq('estado', 'Pendiente'),
+        supabase
+          .from('sistema_config')
+          .select('valor')
+          .eq('id', 'aseo_multas_parametros')
+          .maybeSingle(),
+      ]);
+      let multasCobroActivo = true;
+      if (multaCfgRow?.valor) {
+        try {
+          const parsedM = typeof multaCfgRow.valor === 'string' ? JSON.parse(multaCfgRow.valor) : multaCfgRow.valor;
+          if (parsedM && parsedM.modoActivo === false) multasCobroActivo = false;
+        } catch {}
+      }
       setServiciosEsp(
         (servEsp || []).filter(
-          (s: any) =>
-            s.tipo !== 'tala_poda' &&
-            !String(s.referencia || '').toUpperCase().startsWith('CALL-') &&
-            !String(s.descripcion || '').toLowerCase().includes('call center')
+          (s: any) => {
+            const refU = String(s.referencia || '').toUpperCase();
+            const isMulta = s.tipo === 'multa' || refU.startsWith('MULTA-');
+            if (isMulta && !multasCobroActivo) return false;
+            return (
+              s.tipo !== 'tala_poda' &&
+              !refU.startsWith('CALL-') &&
+              !refU.startsWith('VJ-') &&
+              !String(s.descripcion || '').toLowerCase().includes('call center')
+            );
+          }
         )
       );
 

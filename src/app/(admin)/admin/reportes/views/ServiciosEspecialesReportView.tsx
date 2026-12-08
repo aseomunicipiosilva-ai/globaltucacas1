@@ -47,12 +47,13 @@ export default function ServiciosEspecialesReportView({ onBack }: { onBack: () =
         .neq('origen', 'supervisor_ruta')
         .not('referencia', 'ilike', 'VJ-%')
         .not('referencia', 'ilike', 'CALL-%')
+        .not('referencia', 'ilike', 'MULTA-%')
         .order('fecha', { ascending: false });
       if (data) {
         const clean = (data as ServicioRecord[]).filter((s) => {
           const ref = String(s.referencia || '').toUpperCase();
           const desc = String(s.descripcion || '').toLowerCase();
-          return !ref.startsWith('CALL-') && !ref.startsWith('VJ-') && !desc.includes('call center');
+          return s.tipo !== 'multa' && !ref.startsWith('CALL-') && !ref.startsWith('VJ-') && !ref.startsWith('MULTA-') && !desc.includes('call center');
         });
         setServicios(clean);
       }

@@ -14,6 +14,7 @@ export async function GET() {
       .neq('origen', 'supervisor_ruta')
       .not('referencia', 'ilike', 'VJ-%')
       .not('referencia', 'ilike', 'CALL-%')
+      .not('referencia', 'ilike', 'MULTA-%')
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -24,7 +25,7 @@ export async function GET() {
     const clean = (data || []).filter((s: any) => {
       const ref = String(s.referencia || '').toUpperCase();
       const desc = String(s.descripcion || '').toLowerCase();
-      return !ref.startsWith('CALL-') && !ref.startsWith('VJ-') && !desc.includes('call center');
+      return s.tipo !== 'multa' && !ref.startsWith('CALL-') && !ref.startsWith('VJ-') && !ref.startsWith('MULTA-') && !desc.includes('call center');
     });
     return NextResponse.json(clean);
   } catch {

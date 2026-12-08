@@ -7,7 +7,7 @@ import {
   TreePine, ShieldAlert, Wallet, FileCheck, Package, ShoppingCart, Target, BarChart3,
   ClipboardCheck, Smartphone, Compass, Folder, FolderOpen, ChevronDown, ChevronRight,
   Terminal, Eye, EyeOff, Ban, Pencil, X, ChevronUp, GripVertical, ArrowUpLeft,
-  Save, RotateCcw, Database, LogOut, Settings2
+  Save, RotateCcw, Database, LogOut, Settings2, Gavel
 } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
@@ -280,8 +280,16 @@ export default function Sidebar() {
 
       const servList = ((servRes.data as any[]) || []).filter((s) => {
         const ref = String(s.referencia || '').toUpperCase();
-        return !ref.startsWith('CALL-') && !ref.startsWith('VJ-');
+        return s.tipo !== 'multa' && !ref.startsWith('CALL-') && !ref.startsWith('VJ-') && !ref.startsWith('MULTA-');
       });
+      const multasPend = ((servRes.data as any[]) || []).filter((s) => {
+        const ref = String(s.referencia || '').toUpperCase();
+        return s.tipo === 'multa' || ref.startsWith('MULTA-');
+      });
+      next['/admin/multas'] = {
+        count: multasPend.length,
+        signature: `${multasPend.length}:${multasPend[0]?.id ?? ''}`,
+      };
       const extraordinarios = servList.filter((s) => String(s.tipo || '').toLowerCase().includes('extraordinario'));
       const especiales = servList.filter((s) => !String(s.tipo || '').toLowerCase().includes('extraordinario'));
 
@@ -357,6 +365,7 @@ export default function Sidebar() {
     { icon: FileSpreadsheet, name: 'Emisión de recibos', href: '/admin/estado-cuenta' },
     { icon: Handshake, name: 'Convenios de Pago', href: '/admin/convenios-pago' },
     { icon: FileCheck, name: 'Decretos', href: '/admin/decretos' },
+    { icon: Gavel, name: 'Multas y Sanciones', href: '/admin/multas' },
     { icon: Award, name: 'Certificados Emitidos', href: '/admin/certificados' },
     { icon: History, name: 'Historial Documentos', href: '/admin/historial-documentos' },
     { icon: Inbox, name: 'Buzón de Solicitudes', href: '/admin/buzon' },
