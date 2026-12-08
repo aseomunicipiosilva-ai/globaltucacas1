@@ -115,7 +115,7 @@ export default function ReportesPage() {
       if (rawData.length === 0) {
         // Fallback paginado liviano (sin comprobante_b64) para evitar statement timeout
         const LIGHT_COLS =
-          'id, identidad, monto, banco, referencia, tipo, estado, created_at, cajero:detalles->>cajero, usuario_det:detalles->>usuario, operador:detalles->>operador, origen:detalles->>origen, analista:detalles->>analista, banco_destino:detalles->>banco_destino, banco_receptor:detalles->>banco_receptor, banco_origen:detalles->>banco_origen, banco_emisor:detalles->>banco_emisor, monto_conciliado:detalles->>monto_conciliado, recibos:detalles->recibos, fecha_banco:detalles->>fecha_banco, fecha_registro:detalles->>fecha_registro, fecha_transaccion:detalles->>fecha_transaccion, aprobacion:detalles->>aprobacion, lote:detalles->>lote, saldo_favor:detalles->>saldo_favor';
+          'id, identidad, monto, banco, referencia, tipo, estado, created_at, cajero:detalles->>cajero, usuario_det:detalles->>usuario, operador:detalles->>operador, origen:detalles->>origen, analista:detalles->>analista, banco_destino:detalles->>banco_destino, banco_receptor:detalles->>banco_receptor, banco_origen:detalles->>banco_origen, banco_emisor:detalles->>banco_emisor, monto_conciliado:detalles->>monto_conciliado, recibos:detalles->recibos, servicios:detalles->servicios, tala_poda:detalles->tala_poda, cuotas:detalles->cuotas, concepto:detalles->>concepto, convenio_numero:detalles->>convenio_numero, decreto:detalles->>decreto, fecha_banco:detalles->>fecha_banco, fecha_registro:detalles->>fecha_registro, fecha_transaccion:detalles->>fecha_transaccion, aprobacion:detalles->>aprobacion, lote:detalles->>lote, saldo_favor:detalles->>saldo_favor';
         const CHUNK_SIZE = 250;
         let from = 0;
         while (true) {
@@ -151,6 +151,12 @@ export default function ReportesPage() {
                 banco_emisor: p.banco_emisor || '',
                 monto_conciliado: p.monto_conciliado || '',
                 recibos: Array.isArray(p.recibos) ? p.recibos : [],
+                servicios: Array.isArray(p.servicios) ? p.servicios : [],
+                tala_poda: Array.isArray(p.tala_poda) ? p.tala_poda : [],
+                cuotas: Array.isArray(p.cuotas) ? p.cuotas : [],
+                concepto: p.concepto || '',
+                convenio_numero: p.convenio_numero || '',
+                decreto: p.decreto || '',
                 fecha_banco: p.fecha_banco || '',
                 fecha_registro: p.fecha_registro || p.created_at || '',
                 fecha_transaccion: p.fecha_transaccion || '',
