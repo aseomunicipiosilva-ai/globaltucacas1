@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import { exportToExcelWithLogos } from '@/lib/excelExport';
-import { TreePine, Search, CreditCard, Landmark, CheckCircle, XCircle, FileText, Handshake, Calendar as CalendarIcon, Wrench, ShieldCheck, ClipboardCheck, FlaskConical, Printer, X, RefreshCw, Trash2, Building2 } from 'lucide-react';
+import { TreePine, Search, CreditCard, Landmark, CheckCircle, XCircle, FileText, Handshake, Calendar as CalendarIcon, Wrench, ShieldCheck, ClipboardCheck, FlaskConical, Printer, X, RefreshCw, Trash2, Building2, Gavel } from 'lucide-react';
 import { useAppContext } from '@/store/AppContext';
 import { supabase } from '@/lib/supabase';
 import { formatBs } from '@/lib/formatCurrency';
@@ -2716,16 +2716,109 @@ await supabase.from('documentos').insert([{
               </div>
             )}
 
-            {/* Servicios Especiales Pendientes */}
-            {serviciosEsp.length > 0 && (
+            {/* Multas y Sanciones Pendientes (Ordenanza) con opción de eliminar en Caja */}
+            {(() => {
+              const multasPend = serviciosEsp.filter((s) => s.tipo === 'multa' || String(s.referencia || '').toUpperCase().startsWith('MULTA-'));
+              if (multasPend.length === 0) return null;
+              return (
+                <div className="bg-white rounded-lg shadow-sm border border-rose-200 overflow-hidden">
+                  <div className="bg-rose-50 px-4 py-3 border-b border-rose-200 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Gavel className="w-5 h-5 text-rose-600" />
+                      <h3 className="font-bold text-rose-900">Multas y Sanciones Pendientes (Ordenanza)</h3>
+                      <span className="text-xs text-rose-700 font-bold">({multasPend.length})</span>
+                    </div>
+                  </div>
+                  <div className="p-4 space-y-2">
+                    {multasPend.map((s) => {
+                      let metaM: any = {};
+                      try { metaM = typeof s.notas === 'string' ? JSON.parse(s.notas) : (s.notas || {}); } catch {}
+                      const checked = selectedServicios.includes(s.referencia);
+                      return (
+                        <div
+                          key={s.referencia}
+                          className={`flex items-center justify-between gap-3 p-3 border rounded-lg transition-colors ${
+                            checked ? 'bg-rose-50 border-rose-300' : 'hover:bg-slate-50 border-slate-200'
+                          }`}
+                        >
+                          <label className="flex items-center gap-3 cursor-pointer flex-1 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleServicio(s.referencia)}
+                              className="w-4 h-4 text-rose-600 rounded border-slate-300 focus:ring-rose-500 shrink-0"
+                            />
+                            <Gavel className="w-4 h-4 text-rose-500 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <p className="font-semibold text-sm text-slate-800">{s.descripcion}</p>
+                                {metaM?.monto_mmv > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                    {metaM.monto_mmv} TCMV-BCV
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-500">
+                                {s.referencia} • {s.fecha}{metaM?.articulo ? ` • ${metaM.articulo}` : ''}
+                              </p>
+                            </div>
+                          </label>
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <span className="font-bold text-rose-700 whitespace-nowrap">
+                              Bs. {formatBs(getServicioMonto(s))}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!confirm(`¿Eliminar/quitar la multa ${s.referencia} de este contribuyente?`)) return;
+                                const { error } = await supabase
+                                  .from('servicios_especiales')
+                                  .delete()
+                                  .eq('id', s.id);
+                                if (error) {
+                                  alert('Error eliminando multa: ' + error.message);
+                                  return;
+                                }
+                                setServiciosEsp((prev) => prev.filter((x) => x.id !== s.id));
+                                setSelectedServicios((prev) => prev.filter((r) => r !== s.referencia));
+                                try {
+                                  const cajero = (typeof window !== 'undefined' ? localStorage.getItem('adminUser') : null) || 'Cajero';
+                                  await logAudit('ELIMINAR_MULTA_CAJA', {
+                                    cajero,
+                                    referencia: s.referencia,
+                                    identidad: foundUser?.Identidad || s.identidad,
+                                    contribuyente: foundUser?.Contribuyente || s.contribuyente,
+                                    monto: getServicioMonto(s),
+                                  });
+                                } catch {}
+                              }}
+                              className="px-2 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 text-xs font-bold inline-flex items-center gap-1 transition-colors"
+                              title="Eliminar esta multa"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" /> Eliminar
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Servicios Especiales Pendientes (excluyendo multas que ya tienen su tarjeta roja) */}
+            {(() => {
+              const soloServicios = serviciosEsp.filter((s) => s.tipo !== 'multa' && !String(s.referencia || '').toUpperCase().startsWith('MULTA-'));
+              if (soloServicios.length === 0) return null;
+              return (
               <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden">
                 <div className="bg-purple-50 px-4 py-3 border-b border-purple-200 flex items-center gap-2">
                   <Wrench className="w-5 h-5 text-purple-600" />
                   <h3 className="font-bold text-purple-800">Servicios Especiales / Extraordinarios Pendientes</h3>
-                  <span className="text-xs text-purple-600 font-medium">({serviciosEsp.length})</span>
+                  <span className="text-xs text-purple-600 font-medium">({soloServicios.length})</span>
                 </div>
                 <div className="p-4 space-y-2">
-                  {serviciosEsp.map((s) => {
+                  {soloServicios.map((s) => {
                     const iconMap: Record<string, any> = { especial: Wrench, extraordinario: FlaskConical, inspeccion: ClipboardCheck, visto_bueno: ShieldCheck };
                     const Icon = iconMap[s.tipo] || Wrench;
                     return (
@@ -2761,7 +2854,8 @@ await supabase.from('documentos').insert([{
                   })}
                 </div>
               </div>
-            )}
+              );
+            })()}
 
           </div>
 

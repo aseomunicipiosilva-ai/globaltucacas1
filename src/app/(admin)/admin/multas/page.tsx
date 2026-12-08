@@ -92,6 +92,7 @@ export default function MultasSancionesPage() {
   const [cuotasFraccion, setCuotasFraccion] = useState<number>(1);
   const [observaciones, setObservaciones] = useState<string>('');
   const [savingMulta, setSavingMulta] = useState(false);
+  const [aplicandoMasivo, setAplicandoMasivo] = useState(false);
 
   const currentUser =
     typeof window !== 'undefined' ? localStorage.getItem('adminUser') || 'Administrador' : 'Administrador';
@@ -120,7 +121,7 @@ export default function MultasSancionesPage() {
         supabase
           .from('servicios_especiales')
           .select('*')
-          .or('tipo.eq.multa,referencia.ilike.MULTA-%')
+          .ilike('referencia', 'MULTA-%')
           .order('created_at', { ascending: false }),
         supabase.from('sistema_config').select('valor').eq('id', MULTA_PARAMS_CONFIG_ID).maybeSingle(),
         supabase.from('sistema_config').select('valor').eq('id', NOTIF_CONFIG_ID).maybeSingle(),
@@ -267,7 +268,7 @@ export default function MultasSancionesPage() {
 
       const { error } = await supabase.from('servicios_especiales').insert([
         {
-          tipo: 'multa',
+          tipo: 'especial',
           identidad,
           contribuyente,
           descripcion: `Multa ${selectedInf.articulo}: ${selectedInf.titulo}${reincidencia ? ' (Reincidencia)' : ''}`,
@@ -466,6 +467,102 @@ export default function MultasSancionesPage() {
       .upsert({ id: NOTIF_CONFIG_ID, valor: JSON.stringify(nextAll) }, { onConflict: 'id' });
   };
 
+  const emitirMultasMasivasArt14 = async () => {
+    const yaTienenPend = new Set(
+      multas
+        .filter((m) => m.estado === 'Pendiente' && m.meta.codigo_infraccion === 'ART14_MORA')
+        .map((m) => normId(m.identidad))
+    );
+    const pendientes = morososDebidoProceso.filter((m) => !yaTienenPend.has(normId(m.identidad)));
+    if (pendientes.length === 0) {
+      alert('Todos los morosos elegibles ya tienen una multa Art. 14 pendiente.');
+      return;
+    }
+    if (
+      !confirm(
+        `¿Aplicar Multas Art. 14 MASIVAMENTE a ${pendientes.length} contribuyentes con deuda vencida >${params.diasGraciaMora} días?\n\nCada multa podrá eliminarse individualmente desde Caja o desde este módulo.`
+      )
+    ) {
+      return;
+    }
+    setAplicandoMasivo(true);
+    try {
+      const hoy = new Date().toISOString().split('T')[0];
+      const rowsToInsert = pendientes.map((m, idx) => {
+        const ref = `MULTA-${String(Date.now()).slice(-5)}${String(idx).padStart(3, '0')}`;
+        const montoBs = Number((m.multaMmv * tasaBcv + m.interesesBs).toFixed(2));
+        const meta: MultaMetadata = {
+          codigo_infraccion: 'ART14_MORA',
+          articulo: 'Art. 14 / 84–86',
+          titulo_infraccion: 'Falta de Pago / Morosidad Mensual',
+          grupo: 'Mora',
+          categoria: m.categoria,
+          monto_mmv: m.multaMmv,
+          meses_mora: Math.min(m.mesesVencidos, Math.max(1, params.topeMesesMulta)),
+          intereses_bs: Number(m.interesesBs.toFixed(2)),
+          tasa_bcv: tasaBcv,
+          reincidencia: false,
+          cod_cont: m.codCont,
+          direccion: m.direccion,
+          fiscal: currentUser,
+          cuotas_fraccion: 1,
+          observaciones: `Multa masiva Art. 14 por ${m.mesesVencidos} mes(es) vencidos (> ${params.diasGraciaMora} días).`,
+        };
+        return {
+          tipo: 'especial',
+          identidad: m.identidad,
+          contribuyente: m.contribuyente,
+          descripcion: `Multa Art. 14 (${m.mesesVencidos}m vencidos — ${m.categoria})`,
+          monto: montoBs,
+          fecha: hoy,
+          estado: 'Pendiente',
+          referencia: ref,
+          origen: 'fiscalizacion_multas',
+          creado_por: currentUser,
+          notas: JSON.stringify(meta),
+        };
+      });
+
+      for (let i = 0; i < rowsToInsert.length; i += 50) {
+        const { error } = await supabase.from('servicios_especiales').insert(rowsToInsert.slice(i, i + 50));
+        if (error) throw error;
+      }
+
+      if (addAuditLog) {
+        await addAuditLog('MULTAS_MASIVAS_ART14', `Aplicadas ${rowsToInsert.length} multas Art. 14 masivamente por ${currentUser}`);
+      }
+      setMsgOk(`Se aplicaron ${rowsToInsert.length} multas Art. 14 masivamente.`);
+      setTimeout(() => setMsgOk(''), 5000);
+      await cargarTodo();
+      setTab('multas');
+    } catch (e: any) {
+      alert('Error aplicando multas masivas: ' + (e.message || e));
+    } finally {
+      setAplicandoMasivo(false);
+    }
+  };
+
+  const eliminarTodasPendientes = async () => {
+    const pend = multas.filter((m) => m.estado === 'Pendiente');
+    if (pend.length === 0) return alert('No hay multas pendientes para eliminar.');
+    if (!confirm(`¿ELIMINAR las ${pend.length} multas pendientes del sistema? (Las pagadas no se tocan)`)) return;
+    setAplicandoMasivo(true);
+    try {
+      const ids = pend.map((m) => m.id);
+      for (let i = 0; i < ids.length; i += 100) {
+        const { error } = await supabase.from('servicios_especiales').delete().in('id', ids.slice(i, i + 100));
+        if (error) throw error;
+      }
+      setMsgOk(`Se eliminaron ${ids.length} multas pendientes.`);
+      setTimeout(() => setMsgOk(''), 4000);
+      await cargarTodo();
+    } catch (e: any) {
+      alert('Error eliminando multas: ' + (e.message || e));
+    } finally {
+      setAplicandoMasivo(false);
+    }
+  };
+
   const emitirMultaDirectaDesdeMoroso = (m: (typeof morososDebidoProceso)[number]) => {
     const inm = inmueblesDb.find((i) => normId(i.identidad) === normId(m.identidad)) || null;
     setSelectedInm(inm);
@@ -635,7 +732,7 @@ export default function MultasSancionesPage() {
                 className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-xl outline-none focus:border-rose-500"
               />
             </div>
-            <div className="flex gap-1.5 text-xs">
+            <div className="flex gap-1.5 text-xs flex-wrap items-center">
               {['TODOS', 'Pendiente', 'Pagado', 'Exonerado', 'Anulado'].map((est) => (
                 <button
                   key={est}
@@ -648,6 +745,16 @@ export default function MultasSancionesPage() {
                   {est}
                 </button>
               ))}
+              {kpis.pendCount > 0 && (
+                <button
+                  type="button"
+                  disabled={aplicandoMasivo}
+                  onClick={eliminarTodasPendientes}
+                  className="px-3 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 font-bold"
+                >
+                  Eliminar Pendientes ({kpis.pendCount})
+                </button>
+              )}
             </div>
           </div>
 
@@ -784,15 +891,26 @@ export default function MultasSancionesPage() {
                 Contribuyentes con facturas vencidas &gt;{params.diasGraciaMora} días {params.excluirConConvenio ? '(excluye convenios/decretos activos)' : ''}.
               </p>
             </div>
-            <div className="relative min-w-[240px]">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={dpSearch}
-                onChange={(e) => setDpSearch(e.target.value)}
-                placeholder="Buscar contribuyente o RIF..."
-                className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-xl outline-none focus:border-amber-500"
-              />
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                disabled={aplicandoMasivo || morososDebidoProceso.length === 0}
+                onClick={emitirMultasMasivasArt14}
+                className="px-3.5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-xs"
+              >
+                <Gavel className="w-4 h-4" />
+                {aplicandoMasivo ? 'Aplicando...' : `Aplicar Multas Art. 14 Masivamente (${morososDebidoProceso.length})`}
+              </button>
+              <div className="relative min-w-[220px]">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={dpSearch}
+                  onChange={(e) => setDpSearch(e.target.value)}
+                  placeholder="Buscar contribuyente o RIF..."
+                  className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-xl outline-none focus:border-amber-500"
+                />
+              </div>
             </div>
           </div>
 
