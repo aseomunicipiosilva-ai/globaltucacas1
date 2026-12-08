@@ -27,7 +27,7 @@ export interface MultaParametrosConfig {
 
 export const DEFAULT_MULTA_PARAMS: MultaParametrosConfig = {
   modoActivo: true,
-  tasaActivaBcvAnual: 0,
+  tasaActivaBcvAnual: 59.5,
   diasGraciaMora: 30,
   fechaVigenciaMora: '2026-12-01',
   excluirConConvenio: true,
