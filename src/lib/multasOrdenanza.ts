@@ -27,7 +27,7 @@ export interface MultaParametrosConfig {
 
 export const DEFAULT_MULTA_PARAMS: MultaParametrosConfig = {
   modoActivo: true,
-  tasaActivaBcvAnual: 59.5,
+  tasaActivaBcvAnual: 0,
   diasGraciaMora: 30,
   fechaVigenciaMora: '2026-12-01',
   excluirConConvenio: true,
@@ -351,10 +351,16 @@ export function generarBoletaMultaPDF(multa: {
     { k: 'Multa Aplicada:', v: `${multa.meta.monto_mmv.toFixed(2)} TCMV-BCV  (${fmt(multaBaseBs)})` },
     { k: 'Tasa TCMV-BCV Vigente:', v: fmt(multa.tasaActual) },
     ...(interesesBs > 0
-      ? [{ k: 'Intereses Moratorios (Art. 84–86):', v: fmt(interesesBs) }]
+      ? [
+          { k: 'Intereses Moratorios (Art. 84–86):', v: fmt(interesesBs) },
+          { k: 'Subtotal Multa + Intereses:', v: fmt(totalMultaYIntBs) },
+        ]
       : []),
-    { k: 'Subtotal Multa + Intereses:', v: fmt(totalMultaYIntBs) },
-    { k: 'DEUDA TOTAL A PAGAR:', v: `${fmt(totalGeneralBs)}  (Meses + Multa + Intereses)`, highlight: true },
+    {
+      k: 'DEUDA TOTAL A PAGAR:',
+      v: `${fmt(totalGeneralBs)}  (${interesesBs > 0 ? 'Meses + Multa + Intereses' : 'Meses + Multa'})`,
+      highlight: true,
+    },
     ...(multa.meta.cuotas_fraccion && multa.meta.cuotas_fraccion > 1
       ? [{ k: 'Fraccionamiento Autorizado:', v: `${multa.meta.cuotas_fraccion} cuotas (máx. 3 cuotas según Ordenanza)` }]
       : []),
