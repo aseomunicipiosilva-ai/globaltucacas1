@@ -806,9 +806,27 @@ export default function EstadoCuentaPage() {
         if (todasFacturas && todasFacturas.length > 0) {
           // Calcular monto para cada recibo usando tcmmv si está disponible
           const userInmsForAll = (inmuebles as any[]).filter((inm: any) =>
-            (inm.identidad || '').replace(/-/g, '').toUpperCase() === idClean
+            (inm.identidad || '').replace(/-/g, '').toUpperCase() === idClean && inm.estado !== 'Eliminado'
           );
-          const facFechas = todasFacturas.map((f: any) => f.emision).filter(Boolean).sort();
+          const cleanRefStr = (s: any) => String(s || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+          const clickedRefClean = cleanRefStr(row.referencia);
+          const clickedInm = userInmsForAll.length > 1
+            ? userInmsForAll.find((inm: any) => {
+                const inmClean = cleanRefStr(inm.inmueble || inm.Inmueble);
+                return inmClean.length > 2 && inmClean !== 'principal' && clickedRefClean.includes(inmClean);
+              })
+            : null;
+          // Si el contribuyente tiene varios inmuebles independientes y la fila corresponde a uno específico, filtrar solo ese inmueble
+          const facturasDelInmueble = clickedInm
+            ? todasFacturas.filter((f: any) => {
+                const fClean = cleanRefStr(f.referencia);
+                const inmClean = cleanRefStr(clickedInm.inmueble || clickedInm.Inmueble);
+                return fClean.includes(inmClean);
+              })
+            : todasFacturas;
+          const listaFacturasFinal = facturasDelInmueble.length > 0 ? facturasDelInmueble : todasFacturas;
+
+          const facFechas = listaFacturasFinal.map((f: any) => f.emision).filter(Boolean).sort();
           let periodoGlobal = '';
           if (facFechas.length > 0) {
             const fIni = getMesTxt(facFechas[0]);
@@ -816,10 +834,10 @@ export default function EstadoCuentaPage() {
             periodoGlobal = fIni === fFin ? fIni : `${fIni} A ${fFin}`;
           }
 
-          conceptos = todasFacturas.map((f: any) => {
+          conceptos = listaFacturasFinal.map((f: any) => {
             let mF = parseFloat(String(f.monto || '0').replace(/[^\d.]/g, '')) || 0;
             const mesTxt = getMesTxt(f.emision);
-            let descripcionBase = todasFacturas.length > 1
+            let descripcionBase = listaFacturasFinal.length > 1
               ? `Servicio Aseo Urbano - Período: ${periodoGlobal} (Mes: ${mesTxt})`
               : `Servicio Aseo Urbano - Período: ${mesTxt}`;
 

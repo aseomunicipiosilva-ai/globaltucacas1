@@ -3189,12 +3189,18 @@ function ContribuyentesPageContent() {
                         }
                       } else if (f.referencia?.startsWith('CM-')) {
                         const refClean = cleanCode(f.referencia);
-                        const specificInms = userInms.filter((inm: any) => {
+                        const activeInms = userInms.filter((i: any) => i.estado !== 'Eliminado');
+                        let specificInms = activeInms.filter((inm: any) => {
                           const inmClean = cleanCode(inm.inmueble || inm.Inmueble);
-                          const isGenericInm = inmClean.startsWith('inmueble') || inmClean.startsWith('local');
-                          return !isGenericInm && inmClean && inmClean.length > 2 && refClean.includes(inmClean);
+                          return inmClean && inmClean.length > 2 && inmClean !== 'principal' && refClean.includes(inmClean);
                         });
-                        const targetInms = specificInms.length > 0 ? specificInms : userInms;
+                        if (specificInms.length === 0) {
+                          specificInms = activeInms.filter((inm: any) => {
+                            const codClean = cleanCode(inm.cod_cont);
+                            return codClean && codClean.length > 2 && refClean.includes(codClean);
+                          });
+                        }
+                        const targetInms = specificInms.length > 0 ? specificInms : (activeInms.length > 0 ? activeInms : userInms);
 
                         if (targetInms.length > 0 && tcmmv > 0) {
                           let sumMMV = 0;
@@ -3229,12 +3235,18 @@ function ContribuyentesPageContent() {
 
                       if (tasaPago && tasaPago > 0 && f.referencia?.startsWith('CM-')) {
                         const refClean = cleanCode(f.referencia);
-                        const specificInms = userInms.filter((inm: any) => {
+                        const activeInms = userInms.filter((i: any) => i.estado !== 'Eliminado');
+                        let specificInms = activeInms.filter((inm: any) => {
                           const inmClean = cleanCode(inm.inmueble || inm.Inmueble);
-                          const isGenericInm = inmClean.startsWith('inmueble') || inmClean.startsWith('local');
-                          return !isGenericInm && inmClean && inmClean.length > 2 && refClean.includes(inmClean);
+                          return inmClean && inmClean.length > 2 && inmClean !== 'principal' && refClean.includes(inmClean);
                         });
-                        const targetInms = specificInms.length > 0 ? specificInms : userInms;
+                        if (specificInms.length === 0) {
+                          specificInms = activeInms.filter((inm: any) => {
+                            const codClean = cleanCode(inm.cod_cont);
+                            return codClean && codClean.length > 2 && refClean.includes(codClean);
+                          });
+                        }
+                        const targetInms = specificInms.length > 0 ? specificInms : (activeInms.length > 0 ? activeInms : userInms);
 
                         if (targetInms.length > 0) {
                           let sumMMV = 0;
