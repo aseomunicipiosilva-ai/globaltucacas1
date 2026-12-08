@@ -264,6 +264,8 @@ export function generarBoletaMultaPDF(multa: {
   estado: string;
   meta: MultaMetadata;
   tasaActual: number;
+  mesesDeudaTotal?: number;
+  deudaCapitalBs?: number;
 }) {
   const doc = new jsPDF({ unit: 'mm', format: 'letter' });
   const pw = doc.internal.pageSize.getWidth();
@@ -272,7 +274,7 @@ export function generarBoletaMultaPDF(multa: {
   const cw = pw - mx * 2;
 
   // Cabecera institucional
-  doc.setFillColor(127, 29, 29); // Rojo institucional sancionatorio
+  doc.setFillColor(127, 29, 29); // Rojo institucional
   doc.rect(0, 0, pw, 30, 'F');
   try {
     doc.addImage(logos.isma, 'PNG', mx, 4.5, 34, 21);
@@ -280,8 +282,8 @@ export function generarBoletaMultaPDF(multa: {
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(14);
-  doc.text('BOLETA OFICIAL DE MULTA / SANCIÓN', pw - mx, 12.5, { align: 'right' });
+  doc.setFontSize(14.5);
+  doc.text('BOLETA OFICIAL DE DEUDA', pw - mx, 12.5, { align: 'right' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.text(`Acta N° ${multa.referencia}   |   Fecha: ${multa.fecha}`, pw - mx, 19.5, { align: 'right' });
@@ -297,7 +299,7 @@ export function generarBoletaMultaPDF(multa: {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(127, 29, 29);
-  doc.text('DATOS DEL CONTRIBUYENTE / INFRACTOR', mx + 4, y + 6.5);
+  doc.text('DATOS DEL CONTRIBUYENTE', mx + 4, y + 6.5);
 
   doc.setFontSize(9);
   doc.setTextColor(30, 41, 59);
@@ -309,50 +311,67 @@ export function generarBoletaMultaPDF(multa: {
 
   y += 38;
 
-  // Detalle de la infracción
-  const montoBs = multa.meta.monto_mmv > 0 && multa.tasaActual > 0
-    ? multa.meta.monto_mmv * multa.tasaActual + (multa.meta.intereses_bs || 0)
-    : multa.monto;
+  // Liquidación completa: Deuda de Aseo + Multa + Intereses
+  const fmt = (n: number) =>
+    `Bs. ${n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  const multaBaseBs = multa.meta.monto_mmv > 0 && multa.tasaActual > 0
+    ? multa.meta.monto_mmv * multa.tasaActual
+    : Math.max(0, multa.monto - (multa.meta.intereses_bs || 0));
+  const interesesBs = multa.meta.intereses_bs || 0;
+  const totalMultaYIntBs = multaBaseBs + interesesBs;
+  const deudaCapBs = Math.max(0, multa.deudaCapitalBs || 0);
+  const totalGeneralBs = deudaCapBs + totalMultaYIntBs;
+  const mesesDeuda = multa.mesesDeudaTotal ?? (multa.meta.meses_mora || 0);
+  const mesesMulta = multa.meta.meses_mora || (multa.meta.codigo_infraccion === 'ART14_MORA' ? 1 : 0);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
-  doc.text('FUNDAMENTO LEGAL Y LIQUIDACIÓN DE LA SANCIÓN', mx, y);
+  doc.text('DETALLE DE DEUDA, MULTA Y LIQUIDACIÓN', mx, y);
   y += 2;
   doc.setDrawColor(127, 29, 29);
   doc.setLineWidth(0.4);
   doc.line(mx, y, mx + cw, y);
   y += 7;
 
-  const rows: [string, string][] = [
-    ['Artículo Infringido:', `${multa.meta.articulo} — Ordenanza de Aseo Urbano del Municipio Silva`],
-    ['Infracción:', multa.meta.titulo_infraccion + (multa.meta.reincidencia ? ' (REINCIDENCIA)' : '')],
-    ['Sanción Base:', `${multa.meta.monto_mmv.toFixed(2)} TCMV-BCV${multa.meta.meses_mora && multa.meta.meses_mora > 1 ? ` (${multa.meta.meses_mora} meses impagos)` : ''}`],
-    ['Tasa TCMV-BCV Referencial:', `Bs. ${multa.tasaActual.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`],
-    ...(multa.meta.intereses_bs && multa.meta.intereses_bs > 0
-      ? [['Intereses Moratorios (Art. 84–86):', `Bs. ${multa.meta.intereses_bs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`] as [string, string]]
+  const rows: { k: string; v: string; highlight?: boolean }[] = [
+    { k: 'Cantidad de Meses que Debe:', v: `${mesesDeuda} mes(es) pendientes de Aseo Urbano` },
+    { k: 'Deuda de Aseo Urbano (Capital):', v: fmt(deudaCapBs), highlight: false },
+    { k: 'Meses Aplicados por Multa:', v: mesesMulta > 0 ? `${mesesMulta} mes(es) vencidos (>30 días)` : 'Sanción fija / operativa' },
+    { k: 'Fundamento Legal / Artículo:', v: `${multa.meta.articulo} — ${multa.meta.titulo_infraccion}${multa.meta.reincidencia ? ' (REINCIDENCIA)' : ''}` },
+    { k: 'Multa Aplicada:', v: `${multa.meta.monto_mmv.toFixed(2)} TCMV-BCV  (${fmt(multaBaseBs)})` },
+    { k: 'Tasa TCMV-BCV Referencial:', v: fmt(multa.tasaActual) },
+    ...(interesesBs > 0
+      ? [{ k: 'Intereses Moratorios (Art. 84–86):', v: fmt(interesesBs) }]
       : []),
-    ['Total a Pagar (Recalculable al día de pago):', `Bs. ${montoBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`],
+    { k: 'Subtotal Multa + Intereses:', v: fmt(totalMultaYIntBs) },
+    { k: 'TOTAL GENERAL A PAGAR:', v: `${fmt(totalGeneralBs)}  (Recalculable al día de pago)`, highlight: true },
     ...(multa.meta.cuotas_fraccion && multa.meta.cuotas_fraccion > 1
-      ? [['Fraccionamiento Autorizado:', `${multa.meta.cuotas_fraccion} cuotas (hasta 3 cuotas según Ordenanza)`] as [string, string]]
+      ? [{ k: 'Fraccionamiento Autorizado:', v: `${multa.meta.cuotas_fraccion} cuotas (máx. 3 cuotas según Ordenanza)` }]
       : []),
-    ['Fiscal / Emisor:', multa.meta.fiscal || 'Fiscalización ISMA / Global Green'],
-    ['Estado Actual:', multa.estado.toUpperCase()],
+    { k: 'Fiscal / Emisor:', v: multa.meta.fiscal || 'Fiscalización ISMA / Global Green' },
+    { k: 'Estado Actual:', v: multa.estado.toUpperCase() },
   ];
 
-  rows.forEach(([k, v], idx) => {
-    if (idx % 2 === 0) {
+  rows.forEach(({ k, v, highlight }, idx) => {
+    const rowH = highlight ? 9 : 7.5;
+    if (highlight) {
+      doc.setFillColor(254, 226, 226);
+      doc.rect(mx, y - 4.3, cw, rowH, 'F');
+    } else if (idx % 2 === 0) {
       doc.setFillColor(248, 250, 252);
-      doc.rect(mx, y - 4, cw, 7.5, 'F');
+      doc.rect(mx, y - 4, cw, rowH, 'F');
     }
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.8);
-    doc.setTextColor(71, 85, 105);
+    doc.setFontSize(highlight ? 9.2 : 8.6);
+    doc.setTextColor(highlight ? 127 : 71, highlight ? 29 : 85, highlight ? 29 : 105);
     doc.text(k, mx + 3, y + 1);
-    doc.setFont('helvetica', k.startsWith('Total') ? 'bold' : 'normal');
-    doc.setTextColor(k.startsWith('Total') ? 153 : 15, k.startsWith('Total') ? 27 : 23, k.startsWith('Total') ? 27 : 42);
-    doc.text(v, mx + 66, y + 1);
-    y += 7.5;
+    doc.setFont('helvetica', highlight || k.includes('Deuda de Aseo') || k.includes('Multa Aplicada') ? 'bold' : 'normal');
+    doc.setTextColor(highlight ? 153 : 15, highlight ? 27 : 23, highlight ? 27 : 42);
+    const valLines = doc.splitTextToSize(v, cw - 72).slice(0, 1);
+    doc.text(valLines, mx + 68, y + 1);
+    y += rowH;
   });
 
   if (multa.meta.observaciones) {
@@ -369,11 +388,11 @@ export function generarBoletaMultaPDF(multa: {
   }
 
   // Aviso legal del debido proceso
-  y += 6;
+  y += 5;
   doc.setFillColor(254, 242, 242);
   doc.setDrawColor(252, 165, 165);
   const aviso =
-    'BASE LEGAL: Conforme a los Artículos 14, 84, 86 y 87 de la Ordenanza vigente, el infractor dispone de treinta (30) días continuos para cancelar esta sanción o solicitar fraccionamiento (hasta en 3 cuotas). El incumplimiento persistente faculta al ISMA a aplicar medida cautelar de cierre temporal hasta por tres (3) días y remitir expediente a la Dirección de Hacienda Municipal para evaluación de suspensión/revocación de la Licencia de Actividades Económicas.';
+    'BASE LEGAL: Conforme a los Artículos 14, 84, 86 y 87 de la Ordenanza vigente, el contribuyente dispone de treinta (30) días continuos para cancelar lo adeudado o solicitar fraccionamiento (hasta en 3 cuotas). El incumplimiento persistente faculta al ISMA a aplicar medida cautelar de cierre temporal hasta por tres (3) días y remitir expediente a la Dirección de Hacienda Municipal para evaluación de suspensión/revocación de la Licencia de Actividades Económicas.';
   const avLines = doc.splitTextToSize(aviso, cw - 8);
   const avH = avLines.length * 4.4 + 6;
   doc.roundedRect(mx, y, cw, avH, 2, 2, 'FD');
@@ -383,7 +402,7 @@ export function generarBoletaMultaPDF(multa: {
   doc.text(avLines, mx + 4, y + 5.2);
 
   // Firma
-  const sigY = ph - 32;
+  const sigY = ph - 28;
   doc.setDrawColor(148, 163, 184);
   doc.line(mx + 12, sigY, mx + 76, sigY);
   doc.line(pw - mx - 76, sigY, pw - mx - 12, sigY);
@@ -393,7 +412,7 @@ export function generarBoletaMultaPDF(multa: {
   doc.text('Coordinación Global Green / ISMA', mx + 44, sigY + 5, { align: 'center' });
   doc.text('Firma / Recibido Contribuyente', pw - mx - 44, sigY + 5, { align: 'center' });
 
-  doc.save(`Boleta_Multa_${multa.referencia}.pdf`);
+  doc.save(`Boleta_Oficial_Deuda_${multa.referencia}.pdf`);
 }
 
 export function generarOficioDebidoProcesoPDF(params: {

@@ -830,7 +830,14 @@ export default function MultasSancionesPage() {
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                const facsContrib = facturasPendDb.filter(
+                                  (f) => normId(f.identidad) === normId(m.identidad)
+                                );
+                                const deudaCapitalBs = facsContrib.reduce(
+                                  (s, f) => s + (parseFloat(String(f.monto || '0').replace(/[^\d.]/g, '')) || 0),
+                                  0
+                                );
                                 generarBoletaMultaPDF({
                                   referencia: m.referencia,
                                   fecha: m.fecha,
@@ -840,8 +847,10 @@ export default function MultasSancionesPage() {
                                   estado: m.estado,
                                   meta: m.meta,
                                   tasaActual: tasaBcv,
-                                })
-                              }
+                                  mesesDeudaTotal: facsContrib.length,
+                                  deudaCapitalBs,
+                                });
+                              }}
                               className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] inline-flex items-center gap-1"
                             >
                               <FileText className="w-3.5 h-3.5" /> Boleta PDF
