@@ -2778,7 +2778,14 @@ await supabase.from('documentos').insert([{
                             <button
                               type="button"
                               onClick={async () => {
-                                if (!confirm(`¿Eliminar/quitar la multa ${s.referencia} de este contribuyente?`)) return;
+                                const masterKey = window.prompt(
+                                  `Para eliminar la multa ${s.referencia} (${foundUser?.Contribuyente || s.contribuyente}), ingrese la Clave Master:`
+                                );
+                                if (masterKey === null) return;
+                                if (masterKey.trim() !== 'Omar..') {
+                                  alert('Clave master incorrecta. No autorizado para eliminar multas.');
+                                  return;
+                                }
                                 const { error } = await supabase
                                   .from('servicios_especiales')
                                   .delete()
@@ -2793,6 +2800,7 @@ await supabase.from('documentos').insert([{
                                   const cajero = (typeof window !== 'undefined' ? localStorage.getItem('adminUser') : null) || 'Cajero';
                                   await logAudit('ELIMINAR_MULTA_CAJA', {
                                     cajero,
+                                    autorizado_por: 'Clave Master',
                                     referencia: s.referencia,
                                     identidad: foundUser?.Identidad || s.identidad,
                                     contribuyente: foundUser?.Contribuyente || s.contribuyente,
