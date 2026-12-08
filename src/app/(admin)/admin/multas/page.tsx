@@ -806,6 +806,19 @@ export default function MultasSancionesPage() {
                             )}
                           </div>
                           <div className="text-[11px] text-slate-500 truncate">{m.meta.titulo_infraccion}</div>
+                          {(m.meta as any)?.motivo_eliminacion && (
+                            <div className="mt-1.5 px-2 py-1 rounded-md bg-amber-50 border border-amber-200 text-[10px] text-amber-950 whitespace-normal">
+                              <span className="font-bold text-amber-800">Nota eliminación:</span> {(m.meta as any).motivo_eliminacion}
+                              {(m.meta as any).eliminado_por && (
+                                <span className="block text-[9px] text-amber-700 mt-0.5">
+                                  Por: {(m.meta as any).eliminado_por}
+                                  {(m.meta as any).fecha_eliminacion
+                                    ? ` · ${new Date((m.meta as any).fecha_eliminacion).toLocaleString('es-VE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}`
+                                    : ''}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-3 text-center font-mono font-bold text-slate-800">
                           {m.meta.monto_mmv > 0 ? `${m.meta.monto_mmv.toFixed(0)} MMV` : '—'}

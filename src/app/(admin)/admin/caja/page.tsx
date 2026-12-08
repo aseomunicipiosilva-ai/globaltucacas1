@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import { exportToExcelWithLogos } from '@/lib/excelExport';
-import { TreePine, Search, CreditCard, Landmark, CheckCircle, XCircle, FileText, Handshake, Calendar as CalendarIcon, Wrench, ShieldCheck, ClipboardCheck, FlaskConical, Printer, X, RefreshCw, Trash2, Building2, Gavel } from 'lucide-react';
+import { TreePine, Search, CreditCard, Landmark, CheckCircle, XCircle, FileText, Handshake, Calendar as CalendarIcon, Wrench, ShieldCheck, ClipboardCheck, FlaskConical, Printer, X, RefreshCw, Trash2, Building2, Gavel, AlertCircle } from 'lucide-react';
 import { useAppContext } from '@/store/AppContext';
 import { supabase } from '@/lib/supabase';
 import { formatBs } from '@/lib/formatCurrency';
@@ -28,6 +28,7 @@ export default function CajaPage() {
   const [pagosAprobados, setPagosAprobados] = useState<any[]>([]);
   const [facturasAjustes, setFacturasAjustes] = useState<Record<string, any>>({});
   const [serviciosEsp, setServiciosEsp] = useState<any[]>([]);
+  const [multasEliminadas, setMultasEliminadas] = useState<any[]>([]);
   const [callCenterOperador, setCallCenterOperador] = useState<{ usuario: string; fecha: string; meses?: number } | null>(null);
   const [talaPoda, setTalaPoda] = useState<any[]>([]);
   const [selectedTalaPoda, setSelectedTalaPoda] = useState<string[]>([]);
@@ -839,6 +840,21 @@ export default function CajaPage() {
           }
         )
       );
+
+      // Cargar multas eliminadas/anuladas con su nota de justificación para trazabilidad en Caja
+      try {
+        const { data: anuladasRows } = await supabase
+          .from('servicios_especiales')
+          .select('id, referencia, descripcion, monto, fecha, notas, estado, created_at')
+          .or(`identidad.eq.${user.Identidad},identidad.eq.${cleanFullDoc}`)
+          .ilike('referencia', 'MULTA-%')
+          .eq('estado', 'Anulado')
+          .order('created_at', { ascending: false })
+          .limit(10);
+        setMultasEliminadas(anuladasRows || []);
+      } catch {
+        setMultasEliminadas([]);
+      }
 
       // Verificar si este contribuyente tiene llamada registrada de Call Center para mostrar aviso de meta
       try {
@@ -2786,9 +2802,30 @@ await supabase.from('documentos').insert([{
                                   alert('Clave master incorrecta. No autorizado para eliminar multas.');
                                   return;
                                 }
+                                const notaMotivo = window.prompt(
+                                  `Ingrese la NOTA / MOTIVO de eliminación (obligatorio).\nEjemplo: "Eliminada la multa de ${foundUser?.Contribuyente || s.contribuyente}, usuario pagó a las 10:02 antes que se implementaran las multas":`
+                                );
+                                if (notaMotivo === null) return;
+                                const notaTrim = notaMotivo.trim();
+                                if (notaTrim.length < 4) {
+                                  alert('Debe escribir una nota o motivo válido para eliminar la multa.');
+                                  return;
+                                }
+                                const cajero = (typeof window !== 'undefined' ? localStorage.getItem('adminUser') : null) || 'Cajero';
+                                const fechaElim = new Date().toISOString();
+                                const nuevasNotas = {
+                                  ...metaM,
+                                  motivo_eliminacion: notaTrim,
+                                  eliminado_por: cajero,
+                                  fecha_eliminacion: fechaElim,
+                                  autorizado_por: 'Clave Master',
+                                };
                                 const { error } = await supabase
                                   .from('servicios_especiales')
-                                  .delete()
+                                  .update({
+                                    estado: 'Anulado',
+                                    notas: JSON.stringify(nuevasNotas),
+                                  })
                                   .eq('id', s.id);
                                 if (error) {
                                   alert('Error eliminando multa: ' + error.message);
@@ -2796,17 +2833,22 @@ await supabase.from('documentos').insert([{
                                 }
                                 setServiciosEsp((prev) => prev.filter((x) => x.id !== s.id));
                                 setSelectedServicios((prev) => prev.filter((r) => r !== s.referencia));
+                                setMultasEliminadas((prev) => [
+                                  { ...s, estado: 'Anulado', notas: JSON.stringify(nuevasNotas) },
+                                  ...prev.filter((x) => x.id !== s.id),
+                                ]);
                                 try {
-                                  const cajero = (typeof window !== 'undefined' ? localStorage.getItem('adminUser') : null) || 'Cajero';
                                   await logAudit('ELIMINAR_MULTA_CAJA', {
                                     cajero,
                                     autorizado_por: 'Clave Master',
+                                    motivo_eliminacion: notaTrim,
                                     referencia: s.referencia,
                                     identidad: foundUser?.Identidad || s.identidad,
                                     contribuyente: foundUser?.Contribuyente || s.contribuyente,
                                     monto: getServicioMonto(s),
                                   });
                                 } catch {}
+                                alert(`Multa ${s.referencia} eliminada.\nNota guardada: "${notaTrim}"`);
                               }}
                               className="px-2 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 text-xs font-bold inline-flex items-center gap-1 transition-colors"
                               title="Eliminar esta multa"
@@ -2821,6 +2863,36 @@ await supabase.from('documentos').insert([{
                 </div>
               );
             })()}
+
+            {/* Historial visible de Multas Eliminadas/Anuladas con su nota de justificación */}
+            {multasEliminadas.length > 0 && (
+              <div className="bg-amber-50/80 rounded-lg border border-amber-200 p-3 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  Historial de Multas Eliminadas ({multasEliminadas.length})
+                </div>
+                {multasEliminadas.map((m: any) => {
+                  let metaE: any = {};
+                  try { metaE = typeof m.notas === 'string' ? JSON.parse(m.notas) : (m.notas || {}); } catch {}
+                  const fechaE = metaE.fecha_eliminacion
+                    ? new Date(metaE.fecha_eliminacion).toLocaleString('es-VE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                    : (m.fecha || '');
+                  return (
+                    <div key={m.id || m.referencia} className="bg-white/90 border border-amber-200/80 rounded-md px-3 py-2 text-xs text-slate-700">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-mono font-bold text-rose-700 line-through">{m.referencia}</span>
+                        <span className="text-[10px] text-slate-500">
+                          Eliminada por <strong>{metaE.eliminado_por || 'Admin'}</strong>{fechaE ? ` · ${fechaE}` : ''}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-amber-950 font-medium">
+                        <span className="font-bold text-amber-800">Nota:</span> {metaE.motivo_eliminacion || 'Sin nota registrada'}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {/* Servicios Especiales Pendientes (excluyendo multas que ya tienen su tarjeta roja) */}
             {(() => {
