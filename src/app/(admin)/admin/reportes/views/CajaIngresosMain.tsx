@@ -184,22 +184,44 @@ export default function CajaIngresosMain({ pagos, cajeros, isAdmin, currentUser,
     </div>
   );
 
+  const handleDownloadExcel = async () => {
+    try {
+      if (subTipo === 'General de Ingresos' || subTipo === 'Ingresos por Banco') {
+        await generarGeneralIngresosExcel(
+          pagosFiltrados,
+          cajeroLabel,
+          fechaInicio.split('T')[0],
+          fechaFin.split('T')[0],
+          contribuyentes,
+          tasaEuro || tcmmv
+        );
+      } else if (subTipo === 'Resumen Libro de Ventas') {
+        await generarLibroVentas(pagos, contribuyentes, 'Mensual', fechaInicio, fechaFin);
+      } else {
+        await generarLibroVentas(pagosFiltrados, contribuyentes, 'Diario', fechaInicio, fechaFin);
+      }
+    } catch (err: any) {
+      console.error('Error descargando Excel:', err);
+      alert('Error al descargar el reporte Excel: ' + (err?.message || err));
+    }
+  };
+
   const IconsTop = ({ showExcel }: { showExcel?: boolean }) => (
     <div style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', display: 'flex', gap: 4 }}>
-      <button onClick={() => { if (subTipo === 'Ingresos por Banco') { generarIngresoBancarioPDF(pagosFiltrados, contribuyentes, 'Diario', fechaInicio, fechaFin); } else { generarCorteCajaPDF(pagosFiltrados, contribuyentes, fechaInicio, fechaFin, tasaEuro); } }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#c0392b', padding: '2px 6px' }} title="PDF"><Printer size={15}/></button>
-      <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#555', padding: '2px 6px' }} title="Columnas"><span style={{fontSize:14, fontWeight:700}}>|||</span></button>
-      {showExcel && <button onClick={() => {
+      <button onClick={() => {
         try {
-          if (subTipo === 'General de Ingresos' || subTipo === 'Ingresos por Banco') {
-            generarGeneralIngresosExcel(pagosFiltrados, cajeroLabel, fechaInicio.split('T')[0], fechaFin.split('T')[0], contribuyentes);
+          if (subTipo === 'Ingresos por Banco') {
+            generarIngresoBancarioPDF(pagosFiltrados, contribuyentes, 'Diario', fechaInicio, fechaFin);
           } else {
-            generarLibroVentas(pagosFiltrados, contribuyentes, 'Diario', fechaInicio, fechaFin);
+            generarCorteCajaPDF(pagosFiltrados, contribuyentes, fechaInicio, fechaFin, tasaEuro || tcmmv, cajeroLabel);
           }
         } catch (err: any) {
-          console.error('Error descargando Excel:', err);
-          alert('Error al descargar el reporte Excel: ' + (err?.message || err));
+          console.error('Error generando PDF:', err);
+          alert('Error al generar PDF: ' + (err?.message || err));
         }
-      }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#166534', padding: '2px 6px' }} title="Descargar Excel Estilizado"><FileSpreadsheet size={15}/></button>}
+      }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#c0392b', padding: '2px 6px' }} title="Descargar PDF"><Printer size={15}/></button>
+      <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#555', padding: '2px 6px' }} title="Columnas"><span style={{fontSize:14, fontWeight:700}}>|||</span></button>
+      {showExcel && <button onClick={handleDownloadExcel} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#166534', padding: '2px 6px' }} title="Descargar Excel"><FileSpreadsheet size={15}/></button>}
     </div>
   );
 
@@ -354,6 +376,21 @@ export default function CajaIngresosMain({ pagos, cajeros, isAdmin, currentUser,
             </div>
           )}
           <button onClick={() => { setShowReport(true); setShowCajaDD(false); }} disabled={loading} style={{ ...S.btnGen, opacity: loading ? 0.7 : 1, display: 'inline-flex', alignItems: 'center', gap: 6 }}>{loading && <Loader2 size={13} className="animate-spin" />}Generar Reporte</button>
+
+          {subTipo !== 'Corte de Caja' && (
+            <button
+              onClick={handleDownloadExcel}
+              disabled={loading}
+              style={{
+                background: '#166534', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: 6,
+                fontWeight: 700, cursor: 'pointer', fontSize: 13, whiteSpace: 'nowrap', alignSelf: 'flex-end',
+                display: 'inline-flex', alignItems: 'center', gap: 6,
+                opacity: loading ? 0.7 : 1,
+              }}
+            >
+              <FileSpreadsheet size={14} /> Descargar Excel
+            </button>
+          )}
 
           <button
             onClick={handleRefresh}

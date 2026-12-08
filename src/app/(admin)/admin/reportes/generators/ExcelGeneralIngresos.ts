@@ -1,12 +1,12 @@
-import * as XLSX from 'xlsx-js-style';
-import { saveAs } from 'file-saver';
+import ExcelJS from 'exceljs';
 
-export const generarGeneralIngresosExcel = (
-  pagosFiltrados: any[], 
-  cajeroNombre: string, 
-  fechaInicio: string, 
+export const generarGeneralIngresosExcel = async (
+  pagosFiltrados: any[],
+  cajeroNombre: string,
+  fechaInicio: string,
   fechaFin: string,
-  contribuyentes: any[] = []
+  contribuyentes: any[] = [],
+  tasaReferencial: number = 0
 ) => {
   if (!pagosFiltrados || pagosFiltrados.length === 0) {
     alert('No hay registros en el rango seleccionado para exportar.');
@@ -18,11 +18,23 @@ export const generarGeneralIngresosExcel = (
     let det = p.detalles;
     for (let i = 0; i < 2; i++) {
       if (typeof det === 'string') {
-        try { det = JSON.parse(det); } catch { return {}; }
+        try {
+          det = JSON.parse(det);
+        } catch {
+          return {};
+        }
       }
     }
     return det && typeof det === 'object' ? det : {};
   }
+
+  function isDebito(p: any) {
+    return p.tipo === 'Debito' || p.tipo === 'REC' || p.tipo === 'Punto de Venta';
+  }
+  function isSaldo(p: any) {
+    return p.tipo === 'Saldo a Favor';
+  }
+
   function getContribLabel(p: any): string {
     const id = String(p.identidad || '');
     if (p.contribuyente) return `${id} ${p.contribuyente}`.trim();
@@ -35,17 +47,18 @@ export const generarGeneralIngresosExcel = (
     }
     return id;
   }
+
   function safeDateStr(val: any): string {
     if (!val) return '-';
     const d = new Date(val);
     return isNaN(d.getTime()) ? '-' : d.toLocaleDateString('es-VE');
   }
-  function isDebito(p: any) { return p.tipo === 'Debito' || p.tipo === 'REC' || p.tipo === 'Punto de Venta'; }
-  function isSaldo(p: any) { return p.tipo === 'Saldo a Favor'; }
 
   function getConceptoPago(p: any, det: any): string {
     const conceptos: string[] = [];
-    const add = (label: string) => { if (!conceptos.includes(label)) conceptos.push(label); };
+    const add = (label: string) => {
+      if (label && !conceptos.includes(label)) conceptos.push(label);
+    };
 
     const recs: string[] = Array.isArray(det.recibos) ? det.recibos : [];
     const servs: any[] = Array.isArray(det.servicios) ? det.servicios : [];
@@ -68,7 +81,10 @@ export const generarGeneralIngresosExcel = (
     }
 
     servs.forEach((s: any) => {
-      const sStr = typeof s === 'string' ? s : `${s?.referencia || ''} ${s?.tipo || ''} ${s?.descripcion || ''}`;
+      const sStr =
+        typeof s === 'string'
+          ? s
+          : `${s?.referencia || ''} ${s?.tipo || ''} ${s?.descripcion || ''}`;
       const u = sStr.toUpperCase();
       if (u.includes('MULTA-')) add('Multa / Sanción');
       else if (u.includes('SRV-EXT') || u.includes('EXTRAORDINAR')) add('Servicio Extraordinario');
@@ -101,323 +117,396 @@ export const generarGeneralIngresosExcel = (
     return conceptos.join(' + ');
   }
 
-  const debitos = pagosFiltrados.filter(p => isDebito(p));
-  const transferencias = pagosFiltrados.filter(p => !isDebito(p) && !isSaldo(p));
-  const saldos = pagosFiltrados.filter(p => isSaldo(p));
+  const debitos = pagosFiltrados.filter((p) => isDebito(p));
+  const transferencias = pagosFiltrados.filter((p) => !isDebito(p) && !isSaldo(p));
+  const saldos = pagosFiltrados.filter((p) => isSaldo(p));
 
-  const defaultRate = 976.9007;
-  const wb = XLSX.utils.book_new();
+  const defaultRate = tasaReferencial > 0 ? tasaReferencial : 1017.4;
 
-  // STYLES
-  const TITLE_STYLE = {
-    font: { bold: true, color: { rgb: "FFFFFF" }, sz: 12 },
-    fill: { fgColor: { rgb: "315ba1" } },
-    alignment: { horizontal: "right", vertical: "center" }
-  };
-  const SUBTITLE_STYLE = {
-    font: { color: { rgb: "FFFFFF" }, sz: 10, italic: true },
-    fill: { fgColor: { rgb: "315ba1" } },
-    alignment: { horizontal: "right", vertical: "center" }
-  };
-  const SECTION_STYLE = {
-    font: { bold: true, color: { rgb: "FFFFFF" }, sz: 11 },
-    fill: { fgColor: { rgb: "497ac9" } }, // Slightly lighter blue
-    alignment: { horizontal: "left", vertical: "center" }
-  };
-  const HEADER_STYLE = {
-    font: { bold: true, color: { rgb: "315ba1" }, sz: 10 },
-    fill: { fgColor: { rgb: "e2e9f3" } },
-    alignment: { horizontal: "center", vertical: "center" },
-    border: {
-      top: { style: "thin", color: { rgb: "000000" } },
-      bottom: { style: "thin", color: { rgb: "000000" } },
-      left: { style: "thin", color: { rgb: "000000" } },
-      right: { style: "thin", color: { rgb: "000000" } }
-    }
-  };
-  const CELL_STYLE = {
-    font: { sz: 10 },
-    alignment: { horizontal: "center", vertical: "center" },
-    border: {
-      bottom: { style: "hair", color: { rgb: "cccccc" } },
-      left: { style: "thin", color: { rgb: "000000" } },
-      right: { style: "thin", color: { rgb: "000000" } }
-    }
-  };
-  const MONEY_STYLE = {
-    ...CELL_STYLE,
-    alignment: { horizontal: "right", vertical: "center" },
-    numFmt: "#,##0.00"
-  };
-  const EDITABLE_STYLE = {
-    font: { bold: true, color: { rgb: "000000" }, sz: 11 },
-    fill: { fgColor: { rgb: "ffffcc" } },
-    alignment: { horizontal: "right", vertical: "center" },
-    border: {
-      top: { style: "thin", color: { rgb: "000000" } },
-      bottom: { style: "thin", color: { rgb: "000000" } },
-      left: { style: "thin", color: { rgb: "000000" } },
-      right: { style: "thin", color: { rgb: "000000" } }
-    },
-    numFmt: "#,##0.0000"
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Global Green - ISMA';
+  wb.created = new Date();
+  const ws = wb.addWorksheet('General de Ingresos', {
+    views: [{ state: 'frozen', ySplit: 4 }],
+  });
+
+  ws.columns = [
+    { width: 3 },  // A margin
+    { width: 10 }, // B #
+    { width: 14 }, // C
+    { width: 14 }, // D
+    { width: 22 }, // E
+    { width: 28 }, // F Concepto del Pago
+    { width: 22 }, // G Cajero / Operador
+    { width: 44 }, // H Contribuyente
+    { width: 22 }, // I Recibo
+    { width: 22 }, // J Banco
+    { width: 16 }, // K Referencia
+    { width: 24 }, // L Banco Destino
+    { width: 18 }, // M Monto Bs
+    { width: 16 }, // N Monto EUR
+  ];
+
+  const thinBorder: Partial<ExcelJS.Borders> = {
+    top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
   };
 
-  const wsData: any[][] = [];
-  const merges: any[] = [];
+  const styleBanner = (rowNum: number, text: string, italic = false, sz = 12) => {
+    ws.mergeCells(rowNum, 2, rowNum, 14);
+    const cell = ws.getCell(rowNum, 2);
+    cell.value = text;
+    cell.font = { name: 'Calibri', size: sz, bold: !italic, italic, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF315BA1' } };
+    cell.alignment = { horizontal: 'right', vertical: 'middle' };
+    ws.getRow(rowNum).height = italic ? 20 : 24;
+  };
 
-  // ROW 1: Margin
-  wsData.push([]); 
+  const styleSection = (rowNum: number, text: string, lastCol = 14) => {
+    ws.mergeCells(rowNum, 2, rowNum, lastCol);
+    const cell = ws.getCell(rowNum, 2);
+    cell.value = text;
+    cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF497AC9' } };
+    cell.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+    ws.getRow(rowNum).height = 22;
+  };
 
-  // ROW 2: Header 1
-  wsData.push([{ v: "", s: TITLE_STYLE }, { v: "ALCALDÍA DEL MUNICIPIO SILVA - ISMA", s: TITLE_STYLE }]);
-  merges.push({ s: { r: 1, c: 1 }, e: { r: 1, c: 13 } });
+  const styleHeaderRow = (rowNum: number, headers: string[]) => {
+    const row = ws.getRow(rowNum);
+    row.height = 22;
+    headers.forEach((h, idx) => {
+      const cell = row.getCell(idx + 2);
+      cell.value = h;
+      cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF315BA1' } };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E9F3' } };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FF315BA1' } },
+        bottom: { style: 'thin', color: { argb: 'FF315BA1' } },
+        left: { style: 'thin', color: { argb: 'FF94A3B8' } },
+        right: { style: 'thin', color: { argb: 'FF94A3B8' } },
+      };
+    });
+  };
 
-  // ROW 3: Header 2
-  wsData.push([{ v: "", s: TITLE_STYLE }, { v: "REPORTE GENERAL DE INGRESOS - DETALLADO POR TRANSACCIONES", s: TITLE_STYLE }]);
-  merges.push({ s: { r: 2, c: 1 }, e: { r: 2, c: 13 } });
-
-  // ROW 4: Header 3
+  // Banners (rows 2-4)
   const fechas = fechaInicio === fechaFin ? fechaInicio : `${fechaInicio} al ${fechaFin}`;
-  wsData.push([{ v: "", s: SUBTITLE_STYLE }, { v: `Fecha de Reporte: ${fechas} | Registros Totales: ${pagosFiltrados.length} | Cajero / Operador: ${cajeroNombre || 'Todos'}`, s: SUBTITLE_STYLE }]);
-  merges.push({ s: { r: 3, c: 1 }, e: { r: 3, c: 13 } });
+  styleBanner(2, 'ALCALDÍA DEL MUNICIPIO SILVA - ISMA', false, 13);
+  styleBanner(3, 'REPORTE GENERAL DE INGRESOS - DETALLADO POR TRANSACCIONES', false, 11);
+  styleBanner(
+    4,
+    `Fecha de Reporte: ${fechas} | Registros Totales: ${pagosFiltrados.length} | Cajero / Operador: ${cajeroNombre || 'Todos'}`,
+    true,
+    10
+  );
 
-  // ROW 5: Empty
-  wsData.push([]);
+  // Row 6: Editable rate
+  ws.getCell(6, 2).value = 'Tasa de Cambio Referencial (Bs. / EUR):';
+  ws.getCell(6, 2).font = { name: 'Calibri', size: 10, bold: true };
+  ws.mergeCells(6, 2, 6, 3);
 
-  // ROW 6: Tasa
-  wsData.push([
-    "", 
-    { v: "Tasa de Cambio Referencial (Bs. / EUR):", s: { font: { bold: true } } }, 
-    { v: defaultRate, t: 'n', s: EDITABLE_STYLE }, 
-    { v: "*Celda editable: Tasa tomada para la conversión exacta a Euros*", s: { font: { italic: true, color: { rgb: "666666" } } } }
-  ]);
-  merges.push({ s: { r: 5, c: 3 }, e: { r: 5, c: 6 } }); // Merge the text cell
+  const rateCell = ws.getCell(6, 4);
+  rateCell.value = defaultRate;
+  rateCell.numFmt = '#,##0.0000';
+  rateCell.font = { name: 'Calibri', size: 11, bold: true };
+  rateCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFCC' } };
+  rateCell.alignment = { horizontal: 'right', vertical: 'middle' };
+  rateCell.border = thinBorder;
 
-  // ROW 7: Empty
-  wsData.push([]);
+  ws.mergeCells(6, 5, 6, 9);
+  ws.getCell(6, 5).value = '*Celda editable (D6): Tasa tomada para la conversión exacta a Euros*';
+  ws.getCell(6, 5).font = { name: 'Calibri', size: 9, italic: true, color: { argb: 'FF64748B' } };
 
-  // RESUMEN
-  wsData.push([{ v: "", s: SECTION_STYLE }, { v: "RESUMEN DE OPERACIONES", s: SECTION_STYLE }]);
-  merges.push({ s: { r: 7, c: 1 }, e: { r: 7, c: 12 } });
-
-  wsData.push([
-    "", 
-    { v: "Concepto", s: HEADER_STYLE }, 
-    { v: "Transacciones", s: HEADER_STYLE }, 
-    { v: "Monto Total (Bs.)", s: HEADER_STYLE }, 
-    { v: "Monto Total (EUR)", s: HEADER_STYLE }
-  ]);
-  
+  // Totals
   const totalDebito = debitos.reduce((s, p) => s + (parseFloat(p.monto) || 0), 0);
-  const totalTransf = transferencias.reduce((s, p) => { const d = parseDet(p); return s + (parseFloat(d.monto_conciliado || p.monto) || 0); }, 0);
+  const totalTransf = transferencias.reduce((s, p) => {
+    const d = parseDet(p);
+    return s + (parseFloat(d.monto_conciliado || p.monto) || 0);
+  }, 0);
   const totalSaldo = saldos.reduce((s, p) => s + (parseFloat(p.monto) || 0), 0);
   const totalGeneral = totalDebito + totalTransf + totalSaldo;
 
-  const rowBaseBs = wsData.length;
-  wsData.push(["", { v: "Tarjeta de Débito (Punto de Venta)", s: CELL_STYLE }, { v: debitos.length, s: CELL_STYLE }, { v: totalDebito, t: 'n', s: MONEY_STYLE }, { v: totalDebito / defaultRate, t: 'n', f: `IF($C$6>0, D${rowBaseBs + 1}/$C$6, 0)`, s: MONEY_STYLE }]);
-  wsData.push(["", { v: "Transferencias Bancarias", s: CELL_STYLE }, { v: transferencias.length, s: CELL_STYLE }, { v: totalTransf, t: 'n', s: MONEY_STYLE }, { v: totalTransf / defaultRate, t: 'n', f: `IF($C$6>0, D${rowBaseBs + 2}/$C$6, 0)`, s: MONEY_STYLE }]);
-  wsData.push(["", { v: "Saldo a Favor", s: CELL_STYLE }, { v: saldos.length, s: CELL_STYLE }, { v: totalSaldo, t: 'n', s: MONEY_STYLE }, { v: totalSaldo / defaultRate, t: 'n', f: `IF($C$6>0, D${rowBaseBs + 3}/$C$6, 0)`, s: MONEY_STYLE }]);
-  
-  wsData.push([
-    "", 
-    { v: "TOTAL GENERAL", s: { ...CELL_STYLE, font: { bold: true }, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: pagosFiltrados.length, s: { ...CELL_STYLE, font: { bold: true }, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { t: 'n', f: `SUM(D${rowBaseBs + 1}:D${rowBaseBs + 3})`, s: { ...MONEY_STYLE, font: { bold: true }, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: totalGeneral / defaultRate, t: 'n', f: `SUM(E${rowBaseBs + 1}:E${rowBaseBs + 3})`, s: { ...MONEY_STYLE, font: { bold: true }, fill: { fgColor: { rgb: "e2e9f3" } } } }
-  ]);
-  
-  wsData.push([]);
+  // RESUMEN (row 8)
+  let r = 8;
+  styleSection(r++, 'RESUMEN DE OPERACIONES', 6);
+  styleHeaderRow(r++, ['Concepto', 'Transacciones', 'Monto Total (Bs.)', 'Monto Total (EUR)', '']);
+  ws.mergeCells(r - 1, 5, r - 1, 6);
 
-  // DEBITOS
-  let curRow = wsData.length;
-  wsData.push([{ v: "", s: SECTION_STYLE }, { v: "TRANSACCIONES DE PUNTO DE VENTA (DÉBITO) - VISTA DETALLADA CON CAJERO Y SISTEMA", s: SECTION_STYLE }]);
-  merges.push({ s: { r: curRow, c: 1 }, e: { r: curRow, c: 13 } });
+  const resumenStart = r;
+  const resumenItems = [
+    ['Tarjeta de Débito (Punto de Venta)', debitos.length, totalDebito],
+    ['Transferencias Bancarias', transferencias.length, totalTransf],
+    ['Saldo a Favor', saldos.length, totalSaldo],
+  ] as const;
 
-  wsData.push([
-    "", 
-    { v: "#", s: HEADER_STYLE }, 
-    { v: "Fecha", s: HEADER_STYLE }, 
-    { v: "Tipo", s: HEADER_STYLE }, 
-    { v: "Concepto del Pago", s: HEADER_STYLE },
-    { v: "Cajero / Operador", s: HEADER_STYLE }, 
-    { v: "Contribuyente (RIF / Nombre)", s: HEADER_STYLE }, 
-    { v: "Recibo Sistema", s: HEADER_STYLE }, 
-    { v: "Aprobación", s: HEADER_STYLE }, 
-    { v: "Lote", s: HEADER_STYLE }, 
-    { v: "Monto (Bs.)", s: HEADER_STYLE }, 
-    { v: "Monto (EUR)", s: HEADER_STYLE }
+  resumenItems.forEach(([label, count, amt]) => {
+    const row = ws.getRow(r);
+    row.getCell(2).value = label;
+    row.getCell(3).value = count;
+    row.getCell(4).value = amt;
+    row.getCell(5).value = { formula: `IF($D$6>0, D${r}/$D$6, 0)`, result: defaultRate > 0 ? amt / defaultRate : 0 };
+    ws.mergeCells(r, 5, r, 6);
+
+    row.getCell(2).alignment = { horizontal: 'left', vertical: 'middle' };
+    row.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
+    row.getCell(4).alignment = { horizontal: 'right', vertical: 'middle' };
+    row.getCell(4).numFmt = '#,##0.00';
+    row.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
+    row.getCell(5).numFmt = '#,##0.00';
+    for (let c = 2; c <= 6; c++) row.getCell(c).border = thinBorder;
+    r++;
+  });
+
+  // Total General row
+  const totRow = ws.getRow(r);
+  totRow.getCell(2).value = 'TOTAL GENERAL';
+  totRow.getCell(3).value = pagosFiltrados.length;
+  totRow.getCell(4).value = { formula: `SUM(D${resumenStart}:D${r - 1})`, result: totalGeneral };
+  totRow.getCell(5).value = {
+    formula: `SUM(E${resumenStart}:E${r - 1})`,
+    result: defaultRate > 0 ? totalGeneral / defaultRate : 0,
+  };
+  ws.mergeCells(r, 5, r, 6);
+  for (let c = 2; c <= 6; c++) {
+    const cell = totRow.getCell(c);
+    cell.font = { name: 'Calibri', size: 10, bold: true };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E9F3' } };
+    cell.border = thinBorder;
+  }
+  totRow.getCell(3).alignment = { horizontal: 'center', vertical: 'middle' };
+  totRow.getCell(4).alignment = { horizontal: 'right', vertical: 'middle' };
+  totRow.getCell(4).numFmt = '#,##0.00';
+  totRow.getCell(5).alignment = { horizontal: 'right', vertical: 'middle' };
+  totRow.getCell(5).numFmt = '#,##0.00';
+  r += 2;
+
+  // SECTION: DEBITO
+  styleSection(r++, 'TRANSACCIONES DE PUNTO DE VENTA (DÉBITO) - VISTA DETALLADA', 12);
+  styleHeaderRow(r++, [
+    '#',
+    'Fecha',
+    'Tipo',
+    'Concepto del Pago',
+    'Cajero / Operador',
+    'Contribuyente (RIF / Razón Social)',
+    'Recibo Sistema',
+    'Aprobación',
+    'Lote',
+    'Monto (Bs.)',
+    'Monto (EUR)',
   ]);
-  
+
   debitos.forEach((p, i) => {
     const det = parseDet(p);
     const recs = Array.isArray(det.recibos) ? det.recibos : [];
-    const date = safeDateStr(p.created_at);
     const monto = parseFloat(p.monto) || 0;
-    const rIdx = wsData.length + 1;
-    wsData.push([
-      "", 
-      { v: i + 1, s: CELL_STYLE }, 
-      { v: date, s: CELL_STYLE }, 
-      { v: "Debito", s: CELL_STYLE }, 
-      { v: getConceptoPago(p, det), s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
-      { v: det.cajero || det.origen || '-', s: CELL_STYLE }, 
-      { v: getContribLabel(p), s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
-      { v: recs[0] || p.referencia || '-', s: CELL_STYLE }, 
-      { v: det.aprobacion || '-', s: CELL_STYLE }, 
-      { v: det.lote || '-', s: CELL_STYLE }, 
-      { v: monto, t: 'n', s: MONEY_STYLE }, 
-      { t: 'n', f: `IF($C$6>0, K${rIdx}/$C$6, 0)`, s: MONEY_STYLE }
-    ]);
+    const row = ws.getRow(r);
+    const vals = [
+      i + 1,
+      safeDateStr(p.created_at),
+      'Debito',
+      getConceptoPago(p, det),
+      det.cajero || det.origen || '-',
+      getContribLabel(p),
+      recs[0] || p.referencia || '-',
+      det.aprobacion || '-',
+      det.lote || '-',
+      monto,
+      { formula: `IF($D$6>0, K${r}/$D$6, 0)`, result: defaultRate > 0 ? monto / defaultRate : 0 },
+    ];
+    vals.forEach((v, idx) => {
+      const cell = row.getCell(idx + 2);
+      cell.value = v as any;
+      cell.font = { name: 'Calibri', size: 10 };
+      cell.border = thinBorder;
+      cell.alignment = {
+        horizontal: idx === 3 || idx === 5 ? 'left' : idx >= 9 ? 'right' : 'center',
+        vertical: 'middle',
+      };
+      if (idx >= 9) cell.numFmt = '#,##0.00';
+    });
+    r++;
   });
-  
-  wsData.push([
-    "", 
-    { v: `Total Items: ${debitos.length}`, s: { ...CELL_STYLE, font: { bold: true }, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: totalDebito, t: 'n', s: { ...MONEY_STYLE, font: { bold: true }, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: totalDebito / defaultRate, t: 'n', f: `IF($C$6>0, K${wsData.length + 1}/$C$6, 0)`, s: { ...MONEY_STYLE, font: { bold: true }, fill: { fgColor: { rgb: "e2e9f3" } } } }
-  ]);
-  merges.push({ s: { r: wsData.length - 1, c: 1 }, e: { r: wsData.length - 1, c: 9 } });
-  wsData.push([]);
 
-  // TRANSFERENCIAS
-  curRow = wsData.length;
-  wsData.push([{ v: "", s: SECTION_STYLE }, { v: "TRANSFERENCIAS REGISTRADAS EN EL SISTEMA (VISTA DE PANTALLA COMPLETA CON OPERADOR / CAJERO)", s: SECTION_STYLE }]);
-  merges.push({ s: { r: curRow, c: 1 }, e: { r: curRow, c: 13 } });
+  // Total Debito
+  ws.mergeCells(r, 2, r, 10);
+  const debTot = ws.getRow(r);
+  debTot.getCell(2).value = `Total Items: ${debitos.length}`;
+  debTot.getCell(11).value = totalDebito;
+  debTot.getCell(12).value = {
+    formula: `IF($D$6>0, K${r}/$D$6, 0)`,
+    result: defaultRate > 0 ? totalDebito / defaultRate : 0,
+  };
+  for (let c = 2; c <= 12; c++) {
+    const cell = debTot.getCell(c);
+    cell.font = { name: 'Calibri', size: 10, bold: true };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E9F3' } };
+    cell.border = thinBorder;
+  }
+  debTot.getCell(11).numFmt = '#,##0.00';
+  debTot.getCell(11).alignment = { horizontal: 'right', vertical: 'middle' };
+  debTot.getCell(12).numFmt = '#,##0.00';
+  debTot.getCell(12).alignment = { horizontal: 'right', vertical: 'middle' };
+  r += 2;
 
-  wsData.push([
-    "", 
-    { v: "#", s: HEADER_STYLE }, 
-    { v: "Conciliado", s: HEADER_STYLE }, 
-    { v: "Registro", s: HEADER_STYLE }, 
-    { v: "Tipo", s: HEADER_STYLE }, 
-    { v: "Concepto del Pago", s: HEADER_STYLE },
-    { v: "Cajero / Operador", s: HEADER_STYLE }, 
-    { v: "Contribuyente (RIF / Razón Social)", s: HEADER_STYLE }, 
-    { v: "Recibo Sistema", s: HEADER_STYLE }, 
-    { v: "Banco", s: HEADER_STYLE }, 
-    { v: "Referencia", s: HEADER_STYLE }, 
-    { v: "Banco Destino", s: HEADER_STYLE }, 
-    { v: "Monto (Bs.)", s: HEADER_STYLE }, 
-    { v: "Monto (EUR)", s: HEADER_STYLE }
+  // SECTION: TRANSFERENCIAS
+  styleSection(r++, 'TRANSFERENCIAS REGISTRADAS EN EL SISTEMA (CON CONCEPTO Y OPERADOR)', 14);
+  styleHeaderRow(r++, [
+    '#',
+    'Conciliado',
+    'Registro',
+    'Tipo',
+    'Concepto del Pago',
+    'Cajero / Operador',
+    'Contribuyente (RIF / Razón Social)',
+    'Recibo Sistema',
+    'Banco',
+    'Referencia',
+    'Banco Destino',
+    'Monto (Bs.)',
+    'Monto (EUR)',
   ]);
-  
+
   transferencias.forEach((p, i) => {
     const det = parseDet(p);
     const recs = Array.isArray(det.recibos) ? det.recibos : [];
     const isConciliado = p.estado === 'Aprobado' || p.estado === 'Con Diferencia';
     const concDate = isConciliado ? safeDateStr(p.created_at) : '-';
-    const regDate = safeDateStr(det.fecha_registro || (isConciliado && det.fecha_transaccion ? det.fecha_transaccion : p.created_at));
+    const regDate = safeDateStr(
+      det.fecha_registro || (isConciliado && det.fecha_transaccion ? det.fecha_transaccion : p.created_at)
+    );
     const monto = parseFloat(det.monto_conciliado || p.monto) || 0;
-    const rIdx = wsData.length + 1;
-    wsData.push([
-      "", 
-      { v: i + 1, s: CELL_STYLE }, 
-      { v: concDate, s: CELL_STYLE }, 
-      { v: regDate, s: CELL_STYLE }, 
-      { v: p.tipo || "Transferencia", s: CELL_STYLE }, 
-      { v: getConceptoPago(p, det), s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
-      { v: det.cajero || det.origen || '-', s: CELL_STYLE }, 
-      { v: getContribLabel(p), s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
-      { v: recs[0] || '-', s: CELL_STYLE }, 
-      { v: p.banco || '-', s: CELL_STYLE }, 
-      { v: p.referencia || '-', s: CELL_STYLE }, 
-      { v: det.banco_destino || det.banco_receptor || '-', s: CELL_STYLE }, 
-      { v: monto, t: 'n', s: MONEY_STYLE },
-      { t: 'n', f: `IF($C$6>0, M${rIdx}/$C$6, 0)`, s: MONEY_STYLE }
-    ]);
+    const row = ws.getRow(r);
+    const vals = [
+      i + 1,
+      concDate,
+      regDate,
+      p.tipo || 'Transferencia',
+      getConceptoPago(p, det),
+      det.cajero || det.origen || '-',
+      getContribLabel(p),
+      recs[0] || '-',
+      p.banco || '-',
+      p.referencia || '-',
+      det.banco_destino || det.banco_receptor || '-',
+      monto,
+      { formula: `IF($D$6>0, M${r}/$D$6, 0)`, result: defaultRate > 0 ? monto / defaultRate : 0 },
+    ];
+    vals.forEach((v, idx) => {
+      const cell = row.getCell(idx + 2);
+      cell.value = v as any;
+      cell.font = { name: 'Calibri', size: 10 };
+      cell.border = thinBorder;
+      cell.alignment = {
+        horizontal: idx === 4 || idx === 6 ? 'left' : idx >= 11 ? 'right' : 'center',
+        vertical: 'middle',
+      };
+      if (idx >= 11) cell.numFmt = '#,##0.00';
+    });
+    r++;
   });
-  
-  wsData.push([
-    "", 
-    { v: `Total Items: ${transferencias.length}`, s: { ...CELL_STYLE, font: { bold: true }, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: totalTransf, t: 'n', s: { ...MONEY_STYLE, font: { bold: true }, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-    { v: totalTransf / defaultRate, t: 'n', f: `IF($C$6>0, M${wsData.length + 1}/$C$6, 0)`, s: { ...MONEY_STYLE, font: { bold: true }, fill: { fgColor: { rgb: "e2e9f3" } } } }
-  ]);
-  merges.push({ s: { r: wsData.length - 1, c: 1 }, e: { r: wsData.length - 1, c: 11 } });
-  wsData.push([]);
 
-  // SALDOS
+  // Total Transferencias
+  ws.mergeCells(r, 2, r, 12);
+  const trTot = ws.getRow(r);
+  trTot.getCell(2).value = `Total Items: ${transferencias.length}`;
+  trTot.getCell(13).value = totalTransf;
+  trTot.getCell(14).value = {
+    formula: `IF($D$6>0, M${r}/$D$6, 0)`,
+    result: defaultRate > 0 ? totalTransf / defaultRate : 0,
+  };
+  for (let c = 2; c <= 14; c++) {
+    const cell = trTot.getCell(c);
+    cell.font = { name: 'Calibri', size: 10, bold: true };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E9F3' } };
+    cell.border = thinBorder;
+  }
+  trTot.getCell(13).numFmt = '#,##0.00';
+  trTot.getCell(13).alignment = { horizontal: 'right', vertical: 'middle' };
+  trTot.getCell(14).numFmt = '#,##0.00';
+  trTot.getCell(14).alignment = { horizontal: 'right', vertical: 'middle' };
+  r += 2;
+
+  // SECTION: SALDOS A FAVOR
   if (saldos.length > 0) {
-    curRow = wsData.length;
-    wsData.push([{ v: "", s: SECTION_STYLE }, { v: "SALDOS A FAVOR REGISTRADOS", s: SECTION_STYLE }]);
-    merges.push({ s: { r: curRow, c: 1 }, e: { r: curRow, c: 13 } });
-
-    wsData.push([
-      "", 
-      { v: "#", s: HEADER_STYLE }, 
-      { v: "Fecha", s: HEADER_STYLE }, 
-      { v: "Tipo", s: HEADER_STYLE }, 
-      { v: "Concepto del Pago", s: HEADER_STYLE },
-      { v: "Cajero / Operador", s: HEADER_STYLE }, 
-      { v: "Contribuyente (RIF / Razón Social)", s: HEADER_STYLE }, 
-      { v: "Aplicado a", s: HEADER_STYLE }, 
-      { v: "Monto (Bs.)", s: HEADER_STYLE }, 
-      { v: "Monto (EUR)", s: HEADER_STYLE }
+    styleSection(r++, 'SALDOS A FAVOR REGISTRADOS', 10);
+    styleHeaderRow(r++, [
+      '#',
+      'Fecha',
+      'Tipo',
+      'Concepto del Pago',
+      'Cajero / Operador',
+      'Contribuyente (RIF / Razón Social)',
+      'Aplicado a',
+      'Monto (Bs.)',
+      'Monto (EUR)',
     ]);
-    
+
     saldos.forEach((p, i) => {
       const det = parseDet(p);
-      const date = safeDateStr(p.created_at);
       const monto = parseFloat(p.monto) || 0;
-      const rIdx = wsData.length + 1;
-      wsData.push([
-        "", 
-        { v: i + 1, s: CELL_STYLE }, 
-        { v: date, s: CELL_STYLE }, 
-        { v: "Saldo a Favor", s: CELL_STYLE }, 
-        { v: getConceptoPago(p, det), s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
-        { v: det.cajero || det.origen || cajeroNombre || '-', s: CELL_STYLE }, 
-        { v: getContribLabel(p), s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
-        { v: p.referencia || '-', s: CELL_STYLE }, 
-        { v: monto, t: 'n', s: MONEY_STYLE },
-        { t: 'n', f: `IF($C$6>0, I${rIdx}/$C$6, 0)`, s: MONEY_STYLE }
-      ]);
+      const row = ws.getRow(r);
+      const vals = [
+        i + 1,
+        safeDateStr(p.created_at),
+        'Saldo a Favor',
+        getConceptoPago(p, det),
+        det.cajero || det.origen || cajeroNombre || '-',
+        getContribLabel(p),
+        p.referencia || '-',
+        monto,
+        { formula: `IF($D$6>0, I${r}/$D$6, 0)`, result: defaultRate > 0 ? monto / defaultRate : 0 },
+      ];
+      vals.forEach((v, idx) => {
+        const cell = row.getCell(idx + 2);
+        cell.value = v as any;
+        cell.font = { name: 'Calibri', size: 10 };
+        cell.border = thinBorder;
+        cell.alignment = {
+          horizontal: idx === 3 || idx === 5 ? 'left' : idx >= 7 ? 'right' : 'center',
+          vertical: 'middle',
+        };
+        if (idx >= 7) cell.numFmt = '#,##0.00';
+      });
+      r++;
     });
-    
-    wsData.push([
-      "", 
-      { v: `Total Items: ${saldos.length}`, s: { ...CELL_STYLE, font: { bold: true }, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-      { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-      { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-      { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-      { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-      { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-      { v: "", s: { ...CELL_STYLE, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-      { v: totalSaldo, t: 'n', s: { ...MONEY_STYLE, font: { bold: true }, fill: { fgColor: { rgb: "e2e9f3" } } } }, 
-      { v: totalSaldo / defaultRate, t: 'n', f: `IF($C$6>0, I${wsData.length + 1}/$C$6, 0)`, s: { ...MONEY_STYLE, font: { bold: true }, fill: { fgColor: { rgb: "e2e9f3" } } } }
-    ]);
-    merges.push({ s: { r: wsData.length - 1, c: 1 }, e: { r: wsData.length - 1, c: 7 } });
+
+    ws.mergeCells(r, 2, r, 8);
+    const sfTot = ws.getRow(r);
+    sfTot.getCell(2).value = `Total Items: ${saldos.length}`;
+    sfTot.getCell(9).value = totalSaldo;
+    sfTot.getCell(10).value = {
+      formula: `IF($D$6>0, I${r}/$D$6, 0)`,
+      result: defaultRate > 0 ? totalSaldo / defaultRate : 0,
+    };
+    for (let c = 2; c <= 10; c++) {
+      const cell = sfTot.getCell(c);
+      cell.font = { name: 'Calibri', size: 10, bold: true };
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E9F3' } };
+      cell.border = thinBorder;
+    }
+    sfTot.getCell(9).numFmt = '#,##0.00';
+    sfTot.getCell(9).alignment = { horizontal: 'right', vertical: 'middle' };
+    sfTot.getCell(10).numFmt = '#,##0.00';
+    sfTot.getCell(10).alignment = { horizontal: 'right', vertical: 'middle' };
   }
 
-  const ws = XLSX.utils.aoa_to_sheet(wsData);
-  ws['!merges'] = merges;
-  ws['!cols'] = [
-    { wch: 2 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 28 }, { wch: 28 }, { wch: 20 }, { wch: 46 }, { wch: 18 }, { wch: 18 }, { wch: 16 }, { wch: 22 }, { wch: 18 }, { wch: 18 }
-  ];
-  
-  XLSX.utils.book_append_sheet(wb, ws, "General de Ingresos");
-  const filename = `General_Ingresos_${new Date().getTime()}.xlsx`;
-  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-  const blob = new Blob([wbout], {
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
-  saveAs(blob, filename);
+  const filename = `General_Ingresos_${new Date().getTime()}.xlsx`;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, 500);
 };
