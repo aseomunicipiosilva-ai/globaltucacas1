@@ -107,6 +107,25 @@ function ContribuyentesPageContent() {
   const [tipoVistaDeuda, setTipoVistaDeuda] = useState<'agrupado' | 'detallada'>('detallada');
   const [modificandoMes, setModificandoMes] = useState<any>(null);
   const [facturasAjustes, setFacturasAjustes] = useState<Record<string, any>>({});
+
+  // Cargar ajustes mensuales guardados (ej. Inmueble desocupado / tarifa especial por mes)
+  useEffect(() => {
+    (async () => {
+      try {
+        const { data: cfgRow } = await supabase
+          .from('sistema_config')
+          .select('valor')
+          .eq('id', 'facturas_ajustes_meses')
+          .maybeSingle();
+        if (cfgRow?.valor) {
+          const parsed = typeof cfgRow.valor === 'string' ? JSON.parse(cfgRow.valor) : cfgRow.valor;
+          if (parsed && typeof parsed === 'object') setFacturasAjustes(parsed);
+        }
+      } catch (e) {
+        console.warn('Error cargando facturas_ajustes_meses:', e);
+      }
+    })();
+  }, []);
   const [nuevaActividadMes, setNuevaActividadMes] = useState('');
   const [nuevoNivelMes, setNuevoNivelMes] = useState('0 - 50 m²');
   const [nuevoMontoMes, setNuevoMontoMes] = useState('');
@@ -3743,7 +3762,14 @@ function ContribuyentesPageContent() {
                             };
                             const periodoLabel = getMesFull(d.emision);
                             let finalMonto = Number(parseFloat(String(d.monto || '0').replace(/[^\d.]/g, '')));
-                            if (d.estado !== 'Abonado' && d.referencia?.startsWith('CM-') && typeof tcmmv !== 'undefined' && tcmmv && tcmmv > 0) {
+                            const ajusteHist = facturasAjustes[d.referencia];
+                            if (ajusteHist && d.estado !== 'Pagado' && d.estado !== 'Abonado') {
+                              if (ajusteHist.mmv_mes && ajusteHist.mmv_mes > 0 && typeof tcmmv !== 'undefined' && tcmmv > 0) {
+                                finalMonto = parseFloat((ajusteHist.mmv_mes * tcmmv).toFixed(2));
+                              } else if (ajusteHist.monto) {
+                                finalMonto = parseFloat(String(ajusteHist.monto)) || finalMonto;
+                              }
+                            } else if (d.estado !== 'Abonado' && d.referencia?.startsWith('CM-') && typeof tcmmv !== 'undefined' && tcmmv && tcmmv > 0) {
                               const cleanStr = (s: any) => String(s || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
                               const refClean = cleanStr(d.referencia);
                               const userInmsHist = inmuebles.filter((i: any) =>
