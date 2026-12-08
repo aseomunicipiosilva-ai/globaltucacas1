@@ -237,33 +237,73 @@ export default function CallCenterOperadorPage() {
     try {
       const uNorm = normUser(op.usuario);
 
-      const fetchAll = async (table: string, cols: string, filterFn?: (q: any) => any) => {
+      const fetchAll = async (table: string, cols: string, filterFn?: (q: any) => any, chunkSize = 1000) => {
         let all: any[] = [];
         let from = 0;
         while (true) {
-          let q = supabase.from(table).select(cols).range(from, from + 999);
-          if (filterFn) q = filterFn(q);
-          const { data, error } = await q;
-          if (error || !data || data.length === 0) break;
+          let data: any[] | null = null;
+          let lastErr: any = null;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            let q = supabase.from(table).select(cols).range(from, from + chunkSize - 1);
+            if (filterFn) q = filterFn(q);
+            const res = await q;
+            if (!res.error) {
+              data = res.data;
+              lastErr = null;
+              break;
+            }
+            lastErr = res.error;
+            await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+          }
+          if (lastErr || !data || data.length === 0) break;
           all = all.concat(data);
-          if (data.length < 1000) break;
-          from += 1000;
+          if (data.length < chunkSize) break;
+          from += chunkSize;
         }
         return all;
       };
 
-      const [cfgRes, callsAll, facsPend, inmsAll, pagosMes, trabRes, bcvCfgRes, ajustesRes] = await Promise.all([
+      const fetchPagosMes = async () => {
+        const colsJson = 'id, identidad, monto, estado, created_at, monto_conciliado:detalles->>monto_conciliado, fecha_transaccion:detalles->>fecha_transaccion';
+        let rows = await fetchAll(
+          'pagos_reportados',
+          colsJson,
+          (q) => q.in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado']).gte('created_at', `${monthPrefix}-01T00:00:00Z`).order('created_at', { ascending: false }),
+          250
+        );
+        if (rows.length === 0) {
+          rows = await fetchAll(
+            'pagos_reportados',
+            'id, identidad, monto, estado, created_at',
+            (q) => q.in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado']).gte('created_at', `${monthPrefix}-01T00:00:00Z`).order('created_at', { ascending: false }),
+            250
+          );
+        }
+        return rows.map((p: any) => ({
+          ...p,
+          detalles: {
+            monto_conciliado: p.monto_conciliado,
+            fecha_transaccion: p.fecha_transaccion,
+          },
+        }));
+      };
+
+      const [cfgRes, callsRows, facsPend, inmsAll, pagosMes, trabRes, bcvCfgRes, ajustesRes] = await Promise.all([
         supabase.from('sistema_config').select('valor').eq('id', 'call_center_config').maybeSingle(),
-        supabase.from('servicios_especiales').select('*').ilike('referencia', 'CALL-%').order('created_at', { ascending: false }).limit(1000),
+        fetchAll(
+          'servicios_especiales',
+          '*',
+          (q) => q.ilike('referencia', 'CALL-%').ilike('creado_por', `%${op.usuario}%`).order('created_at', { ascending: false }),
+          1000
+        ),
         fetchAll('facturas', 'referencia, identidad, contribuyente, monto, emision, estado', (q) => q.in('estado', ['Pendiente', 'Abonado', 'Por Verificar'])),
         fetchAll('inmuebles', 'identidad, contribuyente, telefono, correo_electronico, direccion, sector, clasificacion, actividad_principal, cod_cont, inmueble, mmv_mes, cant_inmuebles, saldo_favor_bs, estado'),
-        fetchAll('pagos_reportados', 'id, identidad, monto, estado, created_at, detalles', (q) =>
-          q.in('estado', ['Aprobado', 'Con Diferencia', 'Rechazado']).gte('created_at', `${monthPrefix}-01T00:00:00`)
-        ),
+        fetchPagosMes(),
         supabase.from('trabajadores').select('usuario, permisos').ilike('usuario', op.usuario).maybeSingle(),
         supabase.from('sistema_config').select('valor').eq('id', 'tasa_bcv_semanal').maybeSingle(),
         supabase.from('sistema_config').select('valor').eq('id', 'facturas_ajustes').maybeSingle(),
       ]);
+      const callsAll = { data: callsRows };
 
       // Obtener tasa BCV vigente (misma tasa que usa Estado de Cuenta y Caja)
       let tasaBcvActual = parseFloat(String(bcvCfgRes.data?.valor || '0')) || 0;

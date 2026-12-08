@@ -212,40 +212,7 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
     setLoading(true);
     setLoadingMorosos(true);
     try {
-      const [callsRes, trabRes, cfgRes] = await Promise.all([
-        supabase.from('servicios_especiales').select('*').ilike('referencia', 'CALL-%').order('created_at', { ascending: false }),
-        supabase.from('trabajadores').select('id, nombre, usuario, rol, estado').eq('estado', 'Activo').order('nombre', { ascending: true }),
-        supabase.from('sistema_config').select('valor').eq('id', 'call_center_config').maybeSingle(),
-      ]);
-
-      if (callsRes.data) setLlamadas(callsRes.data);
-      if (trabRes.data) {
-        const list = (trabRes.data as AnalistaRow[]).filter(
-          (t) => t.usuario && !['super', 'catastro', 'hacienda', 'ricardo'].includes(t.usuario.toLowerCase())
-        );
-        if (!list.some((t) => t.usuario.toLowerCase() === 'dzara')) {
-          list.unshift({
-            id: 'master-dzara',
-            nombre: 'David Zara (Master)',
-            usuario: 'dzara',
-            rol: 'Administrador',
-            estado: 'Activo',
-          });
-        }
-        setAnalistas(list);
-      }
-      if (cfgRes.data?.valor) {
-        try {
-          const parsed = typeof cfgRes.data.valor === 'string' ? JSON.parse(cfgRes.data.valor) : cfgRes.data.valor;
-          setCcConfig({
-            metas: parsed?.metas || {},
-            asignaciones: parsed?.asignaciones || {},
-            excluidos: Array.isArray(parsed?.excluidos) ? parsed.excluidos : [],
-          });
-        } catch {}
-      }
-
-      // Helper paginado con reintentos automáticos y tamaño de lote configurable (evita statement timeout en carga inicial)
+      // Helper paginado con reintentos automáticos y tamaño de lote configurable
       const fetchAll = async (
         table: string,
         cols: string,
@@ -276,6 +243,44 @@ export default function CallCenterReportView({ onBack }: { onBack?: () => void }
         }
         return all;
       };
+
+      const [callsAllRows, trabRes, cfgRes] = await Promise.all([
+        fetchAll(
+          'servicios_especiales',
+          '*',
+          (q) => q.ilike('referencia', 'CALL-%').order('created_at', { ascending: false }),
+          1000
+        ),
+        supabase.from('trabajadores').select('id, nombre, usuario, rol, estado').eq('estado', 'Activo').order('nombre', { ascending: true }),
+        supabase.from('sistema_config').select('valor').eq('id', 'call_center_config').maybeSingle(),
+      ]);
+
+      setLlamadas(callsAllRows || []);
+      if (trabRes.data) {
+        const list = (trabRes.data as AnalistaRow[]).filter(
+          (t) => t.usuario && !['super', 'catastro', 'hacienda', 'ricardo'].includes(t.usuario.toLowerCase())
+        );
+        if (!list.some((t) => t.usuario.toLowerCase() === 'dzara')) {
+          list.unshift({
+            id: 'master-dzara',
+            nombre: 'David Zara (Master)',
+            usuario: 'dzara',
+            rol: 'Administrador',
+            estado: 'Activo',
+          });
+        }
+        setAnalistas(list);
+      }
+      if (cfgRes.data?.valor) {
+        try {
+          const parsed = typeof cfgRes.data.valor === 'string' ? JSON.parse(cfgRes.data.valor) : cfgRes.data.valor;
+          setCcConfig({
+            metas: parsed?.metas || {},
+            asignaciones: parsed?.asignaciones || {},
+            excluidos: Array.isArray(parsed?.excluidos) ? parsed.excluidos : [],
+          });
+        } catch {}
+      }
 
       // Cargar facturas, inmuebles y pagos del período en paralelo
       const [facsPend, inmsTel] = await Promise.all([
