@@ -684,14 +684,72 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
       if (error) throw error;
 
       // Aprobado: marcar recibos como Pagado o aplicar abono proporcional
-      // Rechazado: devolver los recibos a Pendiente para que puedan pagarse en Caja
-      if (estatus === 'Rechazado' && recibos.length > 0) {
-        await supabase.from('facturas').update({ estado: 'Pendiente' }).in('referencia', recibos);
+      // Rechazado: devolver los recibos a Pendiente y restaurar saldo a favor usado si existía
+      if (estatus === 'Rechazado') {
+        if (recibos.length > 0) {
+          await supabase.from('facturas').update({ estado: 'Pendiente' }).in('referencia', recibos);
+        }
         if (det.cuotas && det.cuotas.length > 0) {
-           await supabase.from('convenios_cuotas').update({ estado: 'Pendiente' }).in('id', det.cuotas.map((c: any) => typeof c === 'object' ? c.id : c));
+          await supabase.from('convenios_cuotas').update({ estado: 'Pendiente' }).in('id', det.cuotas.map((c: any) => typeof c === 'object' ? c.id : c));
         }
         if (det.servicios && det.servicios.length > 0) {
-           await supabase.from('servicios_especiales').update({ estado: 'Pendiente' }).in('referencia', det.servicios.map((s: any) => typeof s === 'string' ? s : s.referencia));
+          await supabase.from('servicios_especiales').update({ estado: 'Pendiente' }).in('referencia', det.servicios.map((s: any) => typeof s === 'string' ? s : s.referencia));
+        }
+
+        // Restaurar saldo a favor usado al rechazar el pago (evitando duplicados con bandera saldo_usado_reversado)
+        const saldoUsado = parseFloat(String(det.saldo_usado || det.saldo_favor_usado || '0')) || 0;
+        if (saldoUsado > 0 && !det.saldo_usado_reversado && pago.identidad) {
+          try {
+            const { data: userInms } = await supabase
+              .from('inmuebles')
+              .select('id, saldo_favor_bs')
+              .eq('identidad', pago.identidad)
+              .limit(1);
+            if (userInms && userInms.length > 0) {
+              const firstInm = userInms[0];
+              const saldoActual = parseFloat(String(firstInm.saldo_favor_bs || '0')) || 0;
+              await supabase
+                .from('inmuebles')
+                .update({ saldo_favor_bs: parseFloat((saldoActual + saldoUsado).toFixed(2)) })
+                .eq('id', firstInm.id);
+            }
+
+            // Reversar el registro acompañante de Saldo a Favor (SF-...) si fue creado junto con este pago
+            const pagoTime = new Date(pago.created_at || Date.now()).getTime();
+            const fromIso = new Date(pagoTime - 5 * 60 * 1000).toISOString();
+            const toIso = new Date(pagoTime + 5 * 60 * 1000).toISOString();
+            const { data: sfPagos } = await supabase
+              .from('pagos_reportados')
+              .select('id, monto, estado')
+              .eq('identidad', pago.identidad)
+              .eq('tipo', 'Saldo a Favor')
+              .eq('estado', 'Aprobado')
+              .gte('created_at', fromIso)
+              .lte('created_at', toIso);
+            for (const sf of sfPagos || []) {
+              const sfMonto = parseFloat(String(sf.monto || '0')) || 0;
+              if (Math.abs(sfMonto - saldoUsado) <= 0.1) {
+                await supabase.from('pagos_reportados').update({ estado: 'Reversado' }).eq('id', sf.id);
+              }
+            }
+
+            // Si la factura única tuvo rebaja por el abono de saldo a favor, restaurar su monto base
+            const totalSel = parseFloat(String(det.total_seleccionado || '0')) || 0;
+            if (recibos.length === 1 && totalSel > 0) {
+              await supabase
+                .from('facturas')
+                .update({ monto: totalSel.toFixed(2), estado: 'Pendiente' })
+                .eq('referencia', recibos[0]);
+            }
+
+            // Marcar en detalles que el saldo ya fue restaurado
+            await supabase
+              .from('pagos_reportados')
+              .update({ detalles: { ...updatedDet, saldo_usado_reversado: true } })
+              .eq('id', pago.id);
+          } catch (errSf) {
+            console.error('Error restaurando saldo a favor al rechazar:', errSf);
+          }
         }
       }
 
