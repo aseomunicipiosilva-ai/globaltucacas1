@@ -607,12 +607,25 @@ export default function CajaPage() {
         if (convByName) allConvenios = convByName;
       }
 
-      // Buscar pagos existentes de convenios para este usuario
-      const { data: pagosConv } = await supabase
+      // Buscar pagos existentes de convenios para este usuario (proyección liviana sin comprobante_b64)
+      const { data: pagosConvRaw } = await supabase
         .from('pagos_reportados')
-        .select('*')
+        .select('id, identidad, monto, referencia, estado, tipo, banco, created_at, recibos:detalles->recibos, cuotas:detalles->cuotas, convenio_numero:detalles->>convenio_numero, cuota_pagada:detalles->>cuota_pagada, tipo_pago:detalles->>tipo_pago, concepto:detalles->>concepto, monto_conciliado:detalles->>monto_conciliado')
         .or(`identidad.eq.${user.Identidad},identidad.eq.${cleanFullDoc},identidad.eq.${identidadClean}`)
-        .in('estado', ['Aprobado', 'Por Verificar']);
+        .in('estado', ['Aprobado', 'Por Verificar', 'Conciliado']);
+
+      const pagosConv = (pagosConvRaw || []).map((p: any) => ({
+        ...p,
+        detalles: {
+          recibos: Array.isArray(p.recibos) ? p.recibos : [],
+          cuotas: Array.isArray(p.cuotas) ? p.cuotas : [],
+          convenio_numero: p.convenio_numero || undefined,
+          cuota_pagada: p.cuota_pagada || undefined,
+          tipo_pago: p.tipo_pago || undefined,
+          concepto: p.concepto || undefined,
+          monto_conciliado: p.monto_conciliado || undefined,
+        },
+      }));
 
       const cuotasPagadasSet = new Set<string>();
       (pagosConv || []).forEach((p: any) => {
@@ -866,14 +879,9 @@ export default function CajaPage() {
         if (cfgRow?.valor) setFacturasAjustes(cfgRow.valor);
       } catch (_e) {}
 
-      // Cargar pagos pendientes de verificar y aprobados para abonos
-      const { data: allPagosData } = await supabase
-        .from('pagos_reportados')
-        .select('*')
-        .or('identidad.eq.' + user.Identidad + ',identidad.eq.' + cleanFullDoc);
-      
-      const pend = (allPagosData || []).filter((p: any) => p.estado === 'Por Verificar');
-      const aprob = (allPagosData || []).filter((p: any) => p.estado === 'Aprobado' || p.estado === 'Conciliado');
+      // Reusar pagos livianos ya cargados arriba (sin descargar ni parsear comprobantes base64)
+      const pend = pagosConv.filter((p: any) => p.estado === 'Por Verificar');
+      const aprob = pagosConv.filter((p: any) => p.estado === 'Aprobado' || p.estado === 'Conciliado');
       setPagosPendientes(pend);
       setPagosAprobados(aprob);
 
