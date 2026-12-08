@@ -113,22 +113,56 @@ export default function ReportesPage() {
       }
 
       if (rawData.length === 0) {
-        // Fallback paginado para evitar timeout de Supabase
-        const CHUNK_SIZE = 500;
+        // Fallback paginado liviano (sin comprobante_b64) para evitar statement timeout
+        const LIGHT_COLS =
+          'id, identidad, monto, banco, referencia, tipo, estado, created_at, cajero:detalles->>cajero, usuario_det:detalles->>usuario, operador:detalles->>operador, origen:detalles->>origen, analista:detalles->>analista, banco_destino:detalles->>banco_destino, banco_receptor:detalles->>banco_receptor, banco_origen:detalles->>banco_origen, banco_emisor:detalles->>banco_emisor, monto_conciliado:detalles->>monto_conciliado, recibos:detalles->recibos, fecha_banco:detalles->>fecha_banco, fecha_registro:detalles->>fecha_registro, fecha_transaccion:detalles->>fecha_transaccion, aprobacion:detalles->>aprobacion, lote:detalles->>lote, saldo_favor:detalles->>saldo_favor';
+        const CHUNK_SIZE = 250;
         let from = 0;
-        let hasMore = true;
-        while (hasMore) {
-          const { data: chunk, error: errChunk } = await supabase
-            .from('pagos_reportados')
-            .select('id, identidad, monto, banco, referencia, tipo, estado, created_at, detalles')
-            .range(from, from + CHUNK_SIZE - 1);
-
+        while (true) {
+          let chunk: any[] | null = null;
+          let errChunk: any = null;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            const res = await supabase
+              .from('pagos_reportados')
+              .select(LIGHT_COLS)
+              .order('created_at', { ascending: false })
+              .range(from, from + CHUNK_SIZE - 1);
+            if (!res.error) {
+              chunk = res.data;
+              errChunk = null;
+              break;
+            }
+            errChunk = res.error;
+            await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
+          }
           if (errChunk || !chunk || chunk.length === 0) break;
-          rawData = rawData.concat(chunk);
-          if (chunk.length < CHUNK_SIZE) hasMore = false;
-          else from += CHUNK_SIZE;
+          rawData = rawData.concat(
+            chunk.map((p: any) => ({
+              ...p,
+              detalles: {
+                cajero: p.cajero || '',
+                usuario: p.usuario_det || '',
+                operador: p.operador || '',
+                origen: p.origen || '',
+                analista: p.analista || '',
+                banco_destino: p.banco_destino || '',
+                banco_receptor: p.banco_receptor || '',
+                banco_origen: p.banco_origen || '',
+                banco_emisor: p.banco_emisor || '',
+                monto_conciliado: p.monto_conciliado || '',
+                recibos: Array.isArray(p.recibos) ? p.recibos : [],
+                fecha_banco: p.fecha_banco || '',
+                fecha_registro: p.fecha_registro || p.created_at || '',
+                fecha_transaccion: p.fecha_transaccion || '',
+                aprobacion: p.aprobacion || '',
+                lote: p.lote || '',
+                saldo_favor: Number(p.saldo_favor) || 0,
+              },
+            }))
+          );
+          if (chunk.length < CHUNK_SIZE) break;
+          from += CHUNK_SIZE;
         }
-        rawData.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
       }
 
       if (rawData) {
