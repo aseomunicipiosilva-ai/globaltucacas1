@@ -103,72 +103,38 @@ export default function ReportesPage() {
 
       let rawData: any[] = [];
       try {
-        const res = await fetch('/api/pagos-reportados', { cache: 'no-store' });
+        const res = await fetch('/api/pagos-reportados?recent=150', { cache: 'no-store' });
         if (res.ok) {
           const json = await res.json();
           rawData = json.pagos || [];
         }
       } catch (err) {
-        console.warn('Error fetching /api/pagos-reportados, fallback paginado:', err);
+        console.warn('Error fetching /api/pagos-reportados, fallback metadata:', err);
       }
 
       if (rawData.length === 0) {
-        // Fallback paginado liviano (sin comprobante_b64) para evitar statement timeout
-        const LIGHT_COLS =
-          'id, identidad, monto, banco, referencia, tipo, estado, created_at, cajero:detalles->>cajero, usuario_det:detalles->>usuario, operador:detalles->>operador, origen:detalles->>origen, analista:detalles->>analista, banco_destino:detalles->>banco_destino, banco_receptor:detalles->>banco_receptor, banco_origen:detalles->>banco_origen, banco_emisor:detalles->>banco_emisor, monto_conciliado:detalles->>monto_conciliado, recibos:detalles->recibos, servicios:detalles->servicios, tala_poda:detalles->tala_poda, cuotas:detalles->cuotas, concepto:detalles->>concepto, convenio_numero:detalles->>convenio_numero, decreto:detalles->>decreto, fecha_banco:detalles->>fecha_banco, fecha_registro:detalles->>fecha_registro, fecha_transaccion:detalles->>fecha_transaccion, aprobacion:detalles->>aprobacion, lote:detalles->>lote, saldo_favor:detalles->>saldo_favor';
-        const CHUNK_SIZE = 250;
+        // Fallback metadata sin detalles ni ORDER BY para evitar statement timeout
         let from = 0;
+        const CHUNK_SIZE = 1000;
         while (true) {
-          let chunk: any[] | null = null;
-          let errChunk: any = null;
-          for (let attempt = 0; attempt < 3; attempt++) {
-            const res = await supabase
-              .from('pagos_reportados')
-              .select(LIGHT_COLS)
-              .order('created_at', { ascending: false })
-              .range(from, from + CHUNK_SIZE - 1);
-            if (!res.error) {
-              chunk = res.data;
-              errChunk = null;
-              break;
-            }
-            errChunk = res.error;
-            await new Promise((r) => setTimeout(r, 300 * (attempt + 1)));
-          }
-          if (errChunk || !chunk || chunk.length === 0) break;
+          const { data: chunk, error } = await supabase
+            .from('pagos_reportados')
+            .select('id, identidad, monto, banco, referencia, tipo, estado, created_at')
+            .range(from, from + CHUNK_SIZE - 1);
+          if (error || !chunk || chunk.length === 0) break;
           rawData = rawData.concat(
             chunk.map((p: any) => ({
               ...p,
-              detalles: {
-                cajero: p.cajero || '',
-                usuario: p.usuario_det || '',
-                operador: p.operador || '',
-                origen: p.origen || '',
-                analista: p.analista || '',
-                banco_destino: p.banco_destino || '',
-                banco_receptor: p.banco_receptor || '',
-                banco_origen: p.banco_origen || '',
-                banco_emisor: p.banco_emisor || '',
-                monto_conciliado: p.monto_conciliado || '',
-                recibos: Array.isArray(p.recibos) ? p.recibos : [],
-                servicios: Array.isArray(p.servicios) ? p.servicios : [],
-                tala_poda: Array.isArray(p.tala_poda) ? p.tala_poda : [],
-                cuotas: Array.isArray(p.cuotas) ? p.cuotas : [],
-                concepto: p.concepto || '',
-                convenio_numero: p.convenio_numero || '',
-                decreto: p.decreto || '',
-                fecha_banco: p.fecha_banco || '',
-                fecha_registro: p.fecha_registro || p.created_at || '',
-                fecha_transaccion: p.fecha_transaccion || '',
-                aprobacion: p.aprobacion || '',
-                lote: p.lote || '',
-                saldo_favor: Number(p.saldo_favor) || 0,
-              },
+              _detLoaded: false,
+              detalles: { fecha_registro: p.created_at || '' },
             }))
           );
           if (chunk.length < CHUNK_SIZE) break;
           from += CHUNK_SIZE;
         }
+        rawData.sort(
+          (a: any, b: any) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+        );
       }
 
       if (rawData) {
@@ -191,14 +157,20 @@ export default function ReportesPage() {
               banco_origen: det.banco_origen || det.banco_emisor || '',
               banco_emisor: det.banco_emisor || det.banco_origen || '',
               monto_conciliado: det.monto_conciliado || '',
-              recibos: Array.isArray(det.recibos) ? det.recibos : (typeof det.recibos === 'string' ? JSON.parse(det.recibos || '[]') : []),
+              recibos: Array.isArray(det.recibos) ? det.recibos : [],
+              servicios: Array.isArray(det.servicios) ? det.servicios : [],
+              tala_poda: Array.isArray(det.tala_poda) ? det.tala_poda : [],
+              cuotas: Array.isArray(det.cuotas) ? det.cuotas : [],
               fecha_banco: det.fecha_banco || '',
               fecha_registro: det.fecha_registro || p.created_at || '',
               fecha_transaccion: det.fecha_transaccion || '',
               aprobacion: det.aprobacion || '',
               lote: det.lote || '',
               origen: det.origen || '',
-              saldo_favor: det.saldo_favor || 0
+              concepto: det.concepto || '',
+              convenio_numero: det.convenio_numero || '',
+              decreto: det.decreto || '',
+              saldo_favor: Number(det.saldo_favor) || 0
             }
           };
         });
@@ -206,6 +178,40 @@ export default function ReportesPage() {
         mapped.forEach((p: any) => {
           if (p.detalles.cajero) cajerosSet.add(p.detalles.cajero);
         });
+
+        // Enriquecer en segundo plano los registros históricos restantes sin bloquear la pantalla
+        const pendingIds = mapped.filter((p: any) => !p._detLoaded).map((p: any) => String(p.id));
+        if (pendingIds.length > 0) {
+          (async () => {
+            const BATCH = 80;
+            for (let i = 0; i < pendingIds.length; i += BATCH) {
+              const slice = pendingIds.slice(i, i + BATCH);
+              try {
+                const res = await fetch(`/api/pagos-reportados?ids=${encodeURIComponent(slice.join(','))}`, { cache: 'no-store' });
+                if (!res.ok) continue;
+                const json = await res.json();
+                const detMap: Record<string, any> = json.detalles || {};
+                if (Object.keys(detMap).length === 0) continue;
+                setPagos((prev) =>
+                  prev.map((row: any) => {
+                    const d = detMap[String(row.id)];
+                    if (!d) return row;
+                    return { ...row, _detLoaded: true, detalles: d };
+                  })
+                );
+                const newCajeros: string[] = [];
+                Object.values(detMap).forEach((d: any) => {
+                  if (d?.cajero) newCajeros.push(d.cajero);
+                });
+                if (newCajeros.length > 0) {
+                  setCajeros((prev) => Array.from(new Set([...prev, ...newCajeros])).sort());
+                }
+              } catch {
+                // ignore background chunk failure
+              }
+            }
+          })();
+        }
       }
       setCajeros(Array.from(cajerosSet).sort());
     } catch (err) {

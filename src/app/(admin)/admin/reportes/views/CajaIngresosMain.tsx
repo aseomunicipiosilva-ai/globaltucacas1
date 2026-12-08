@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 import { useState, useMemo, useEffect } from 'react';
 import { ChevronDown, Lock, CheckCircle, Loader2, Printer, ArrowLeft, FileSpreadsheet, FileText, RefreshCw } from 'lucide-react';
 import { generarCorteCajaPDF, generarIngresoBancarioPDF } from '../generators/PdfReports';
@@ -188,7 +188,18 @@ export default function CajaIngresosMain({ pagos, cajeros, isAdmin, currentUser,
     <div style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', display: 'flex', gap: 4 }}>
       <button onClick={() => { if (subTipo === 'Ingresos por Banco') { generarIngresoBancarioPDF(pagosFiltrados, contribuyentes, 'Diario', fechaInicio, fechaFin); } else { generarCorteCajaPDF(pagosFiltrados, contribuyentes, fechaInicio, fechaFin, tasaEuro); } }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#c0392b', padding: '2px 6px' }} title="PDF"><Printer size={15}/></button>
       <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#555', padding: '2px 6px' }} title="Columnas"><span style={{fontSize:14, fontWeight:700}}>|||</span></button>
-      {showExcel && <button onClick={() => { if (subTipo === 'General de Ingresos' || subTipo === 'Ingresos por Banco') { generarGeneralIngresosExcel(pagosFiltrados, cajeroLabel, fechaInicio.split('T')[0], fechaFin.split('T')[0]); } else { generarLibroVentas(pagosFiltrados, contribuyentes, 'Diario', fechaInicio, fechaFin); } }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#166534', padding: '2px 6px' }} title="Descargar Excel Estilizado"><FileSpreadsheet size={15}/></button>}
+      {showExcel && <button onClick={() => {
+        try {
+          if (subTipo === 'General de Ingresos' || subTipo === 'Ingresos por Banco') {
+            generarGeneralIngresosExcel(pagosFiltrados, cajeroLabel, fechaInicio.split('T')[0], fechaFin.split('T')[0], contribuyentes);
+          } else {
+            generarLibroVentas(pagosFiltrados, contribuyentes, 'Diario', fechaInicio, fechaFin);
+          }
+        } catch (err: any) {
+          console.error('Error descargando Excel:', err);
+          alert('Error al descargar el reporte Excel: ' + (err?.message || err));
+        }
+      }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#166534', padding: '2px 6px' }} title="Descargar Excel Estilizado"><FileSpreadsheet size={15}/></button>}
     </div>
   );
 

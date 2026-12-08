@@ -1,15 +1,44 @@
 import * as XLSX from 'xlsx-js-style';
+import { saveAs } from 'file-saver';
 
 export const generarGeneralIngresosExcel = (
   pagosFiltrados: any[], 
   cajeroNombre: string, 
   fechaInicio: string, 
-  fechaFin: string
+  fechaFin: string,
+  contribuyentes: any[] = []
 ) => {
+  if (!pagosFiltrados || pagosFiltrados.length === 0) {
+    alert('No hay registros en el rango seleccionado para exportar.');
+    return;
+  }
+
   function parseDet(p: any): any {
-    if (!p.detalles) return {};
-    if (typeof p.detalles === 'object') return p.detalles;
-    try { return JSON.parse(p.detalles); } catch { return {}; }
+    if (!p?.detalles) return {};
+    let det = p.detalles;
+    for (let i = 0; i < 2; i++) {
+      if (typeof det === 'string') {
+        try { det = JSON.parse(det); } catch { return {}; }
+      }
+    }
+    return det && typeof det === 'object' ? det : {};
+  }
+  function getContribLabel(p: any): string {
+    const id = String(p.identidad || '');
+    if (p.contribuyente) return `${id} ${p.contribuyente}`.trim();
+    if (contribuyentes.length > 0 && id) {
+      const clean = (s: string) => (s || '').replace(/[-.\s]/g, '').toUpperCase();
+      const idClean = clean(id);
+      const found = contribuyentes.find((c: any) => clean(c.identidad || c.Identidad || '') === idClean);
+      const nombre = found?.contribuyente || found?.Contribuyente || '';
+      if (nombre) return `${id} ${nombre}`.trim();
+    }
+    return id;
+  }
+  function safeDateStr(val: any): string {
+    if (!val) return '-';
+    const d = new Date(val);
+    return isNaN(d.getTime()) ? '-' : d.toLocaleDateString('es-VE');
   }
   function isDebito(p: any) { return p.tipo === 'Debito' || p.tipo === 'REC' || p.tipo === 'Punto de Venta'; }
   function isSaldo(p: any) { return p.tipo === 'Saldo a Favor'; }
@@ -58,7 +87,7 @@ export const generarGeneralIngresosExcel = (
       else if (conceptoTxt.includes('tala') || conceptoTxt.includes('poda')) add('Tala y Poda');
       else if (conceptoTxt.includes('multa') || conceptoTxt.includes('sanci')) add('Multa / Sanción');
       else if (conceptoTxt.includes('especial')) add('Servicio Especial');
-      else add(det.concepto);
+      else add(String(det.concepto));
     }
 
     if (conceptos.length === 0) {
@@ -221,8 +250,8 @@ export const generarGeneralIngresosExcel = (
   
   debitos.forEach((p, i) => {
     const det = parseDet(p);
-    const recs = det.recibos || [];
-    const date = new Date(p.created_at).toLocaleDateString('es-VE');
+    const recs = Array.isArray(det.recibos) ? det.recibos : [];
+    const date = safeDateStr(p.created_at);
     const monto = parseFloat(p.monto) || 0;
     const rIdx = wsData.length + 1;
     wsData.push([
@@ -231,8 +260,8 @@ export const generarGeneralIngresosExcel = (
       { v: date, s: CELL_STYLE }, 
       { v: "Debito", s: CELL_STYLE }, 
       { v: getConceptoPago(p, det), s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
-      { v: det.origen || det.cajero || '-', s: CELL_STYLE }, 
-      { v: `${p.identidad} ${p.contribuyente || ''}`, s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
+      { v: det.cajero || det.origen || '-', s: CELL_STYLE }, 
+      { v: getContribLabel(p), s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
       { v: recs[0] || p.referencia || '-', s: CELL_STYLE }, 
       { v: det.aprobacion || '-', s: CELL_STYLE }, 
       { v: det.lote || '-', s: CELL_STYLE }, 
@@ -282,11 +311,10 @@ export const generarGeneralIngresosExcel = (
   
   transferencias.forEach((p, i) => {
     const det = parseDet(p);
-    const recs = det.recibos || [];
+    const recs = Array.isArray(det.recibos) ? det.recibos : [];
     const isConciliado = p.estado === 'Aprobado' || p.estado === 'Con Diferencia';
-    const concDate = isConciliado ? new Date(p.created_at).toLocaleDateString('es-VE') : '-';
-    const regD = det.fecha_registro ? new Date(det.fecha_registro) : (isConciliado && det.fecha_transaccion ? new Date(det.fecha_transaccion) : new Date(p.created_at));
-    const regDate = regD.toLocaleDateString('es-VE');
+    const concDate = isConciliado ? safeDateStr(p.created_at) : '-';
+    const regDate = safeDateStr(det.fecha_registro || (isConciliado && det.fecha_transaccion ? det.fecha_transaccion : p.created_at));
     const monto = parseFloat(det.monto_conciliado || p.monto) || 0;
     const rIdx = wsData.length + 1;
     wsData.push([
@@ -294,10 +322,10 @@ export const generarGeneralIngresosExcel = (
       { v: i + 1, s: CELL_STYLE }, 
       { v: concDate, s: CELL_STYLE }, 
       { v: regDate, s: CELL_STYLE }, 
-      { v: "Transferencia", s: CELL_STYLE }, 
+      { v: p.tipo || "Transferencia", s: CELL_STYLE }, 
       { v: getConceptoPago(p, det), s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
-      { v: det.origen || det.cajero || '-', s: CELL_STYLE }, 
-      { v: `${p.identidad} ${p.contribuyente || ''}`, s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
+      { v: det.cajero || det.origen || '-', s: CELL_STYLE }, 
+      { v: getContribLabel(p), s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
       { v: recs[0] || '-', s: CELL_STYLE }, 
       { v: p.banco || '-', s: CELL_STYLE }, 
       { v: p.referencia || '-', s: CELL_STYLE }, 
@@ -347,7 +375,7 @@ export const generarGeneralIngresosExcel = (
     
     saldos.forEach((p, i) => {
       const det = parseDet(p);
-      const date = new Date(p.created_at).toLocaleDateString('es-VE');
+      const date = safeDateStr(p.created_at);
       const monto = parseFloat(p.monto) || 0;
       const rIdx = wsData.length + 1;
       wsData.push([
@@ -356,8 +384,8 @@ export const generarGeneralIngresosExcel = (
         { v: date, s: CELL_STYLE }, 
         { v: "Saldo a Favor", s: CELL_STYLE }, 
         { v: getConceptoPago(p, det), s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
-        { v: cajeroNombre || '-', s: CELL_STYLE }, 
-        { v: `${p.identidad} ${p.contribuyente || ''}`, s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
+        { v: det.cajero || det.origen || cajeroNombre || '-', s: CELL_STYLE }, 
+        { v: getContribLabel(p), s: { ...CELL_STYLE, alignment: { horizontal: "left" } } },
         { v: p.referencia || '-', s: CELL_STYLE }, 
         { v: monto, t: 'n', s: MONEY_STYLE },
         { t: 'n', f: `IF($C$6>0, I${rIdx}/$C$6, 0)`, s: MONEY_STYLE }
@@ -386,5 +414,10 @@ export const generarGeneralIngresosExcel = (
   ];
   
   XLSX.utils.book_append_sheet(wb, ws, "General de Ingresos");
-  XLSX.writeFile(wb, `General_Ingresos_${new Date().getTime()}.xlsx`);
+  const filename = `General_Ingresos_${new Date().getTime()}.xlsx`;
+  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const blob = new Blob([wbout], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  saveAs(blob, filename);
 };
