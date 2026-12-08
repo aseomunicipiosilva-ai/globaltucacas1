@@ -3738,11 +3738,16 @@ function ContribuyentesPageContent() {
                                 (i.identidad || '').replace(/-/g, '').toUpperCase() === (viewData?.Identidad || '').replace(/-/g, '').toUpperCase() &&
                                 i.estado !== 'Eliminado'
                               );
-                              const specificInms = userInmsHist.filter((inm: any) => {
+                              let specificInms = userInmsHist.filter((inm: any) => {
                                 const inmClean = cleanStr(inm.inmueble || (inm as any).Inmueble);
-                                const isGenericInm = inmClean.startsWith('inmueble') || inmClean.startsWith('local');
-                                return !isGenericInm && inmClean && inmClean.length > 2 && refClean.includes(inmClean);
+                                return inmClean && inmClean.length > 2 && inmClean !== 'principal' && refClean.includes(inmClean);
                               });
+                              if (specificInms.length === 0) {
+                                specificInms = userInmsHist.filter((inm: any) => {
+                                  const codClean = cleanStr(inm.cod_cont);
+                                  return codClean && codClean.length > 2 && refClean.includes(codClean);
+                                });
+                              }
                               const targetInms = specificInms.length > 0 ? specificInms : userInmsHist;
                               if (targetInms.length > 0) {
                                 let sumMMV = 0;

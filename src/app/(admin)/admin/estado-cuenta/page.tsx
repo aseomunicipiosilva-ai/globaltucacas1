@@ -18,7 +18,7 @@ export default function EstadoCuentaPage() {
   // Recibos frescas desde Supabase (no del contexto React que puede estar desactualizado)
   const [facturasDb, setFacturasDb] = useState<any[]>([]);
   const [loadingFacturas, setLoadingFacturas] = useState(false);
-  
+
   const [activeTab, setActiveTab] = useState<'General' | 'PorVerificar' | 'Historial'>('General');
   const [pagosVerificar, setPagosVerificar] = useState<any[]>([]);
   const [pagosHistorial, setPagosHistorial] = useState<any[]>([]);
@@ -30,12 +30,12 @@ export default function EstadoCuentaPage() {
 
   const [filterStatus, setFilterStatus] = useState('Todos');
   const [actionModal, setActionModal] = useState<{ isOpen: boolean, action: 'Anular' | 'Reversar' | 'Condonar' | 'Eliminar Multa', recibo: any, nota: string }>({ isOpen: false, action: 'Anular', recibo: null, nota: '' });
-  
+
   // Handle both jsonb (object) and text (string) detalles column
   const parseDetalles = (raw: any): any => {
     if (!raw) return {};
     if (typeof raw === 'object') return raw;
-    try { return JSON.parse(raw); } catch(e) { return {}; }
+    try { return JSON.parse(raw); } catch (e) { return {}; }
   };
 
   // Carga fresca de recibos desde Supabase (para que los pagos recientes aparezcan de inmediato)
@@ -88,7 +88,7 @@ export default function EstadoCuentaPage() {
         .select('*')
         .eq('estado', 'Por Verificar')
         .order('created_at', { ascending: false });
-      
+
       if (data) setPagosVerificar(data);
     } catch (e) {
       console.log('Tabla pagos_reportados no existe a├║n o hubo un error');
@@ -99,7 +99,7 @@ export default function EstadoCuentaPage() {
 
   const generarReciboDesdePago = (pago: any, modo: 'consolidado' | 'individual' = 'consolidado') => {
     const det = parseDetalles(pago.detalles);
-    const MESES_FULL = ['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
+    const MESES_FULL = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
     const refs: string[] = det.recibos || [];
     const montoTotal = Number(pago.monto || 0);
 
@@ -130,7 +130,7 @@ export default function EstadoCuentaPage() {
         if (!periodoDecreto) {
           const convObj = convenios.find((c: any) => c.numero === convNum);
           if (convObj?.documento_url && convObj.documento_url.startsWith('meta:')) {
-            try { periodoDecreto = JSON.parse(convObj.documento_url.slice(5)).periodo_decreto || ''; } catch(e){}
+            try { periodoDecreto = JSON.parse(convObj.documento_url.slice(5)).periodo_decreto || ''; } catch (e) { }
           }
         }
         const strPeriodo = periodoDecreto ? ` - Período: ${periodoDecreto}` : '';
@@ -138,8 +138,8 @@ export default function EstadoCuentaPage() {
         const conceptoTitulo = isInicial
           ? `Pago Inicial de Convenio (Decreto N° ${decNum})${strPeriodo} - Convenio ${convNum}`
           : isContado
-          ? `Pago Único de Contado (Decreto N° ${decNum})${strPeriodo} - Convenio ${convNum}`
-          : (det.concepto ? `${det.concepto}${strPeriodo}` : `Pago de Convenio ${convNum}${strPeriodo}`);
+            ? `Pago Único de Contado (Decreto N° ${decNum})${strPeriodo} - Convenio ${convNum}`
+            : (det.concepto ? `${det.concepto}${strPeriodo}` : `Pago de Convenio ${convNum}${strPeriodo}`);
 
         conceptos.push({
           descripcion: conceptoTitulo,
@@ -163,14 +163,14 @@ export default function EstadoCuentaPage() {
             const mm = parseInt(parts[parts.length - 2]);
             const yyyy = parts[parts.length - 1];
             if (!isNaN(mm) && mm >= 1 && mm <= 12) {
-              refFechas.push(`${yyyy}-${String(mm).padStart(2,'0')}`);
+              refFechas.push(`${yyyy}-${String(mm).padStart(2, '0')}`);
             }
           }
         });
         refFechas.sort();
         let periodoRefs = '';
         if (refFechas.length > 0) {
-          const fmt = (s: string) => { const parts = s.split('-'); return `${MESES_FULL[parseInt(parts[1])-1]} ${parts[0]}`; };
+          const fmt = (s: string) => { const parts = s.split('-'); return `${MESES_FULL[parseInt(parts[1]) - 1]} ${parts[0]}`; };
           const pIni = fmt(refFechas[0]);
           const pFin = fmt(refFechas[refFechas.length - 1]);
           periodoRefs = pIni === pFin ? pIni : `${pIni} A ${pFin}`;
@@ -278,12 +278,12 @@ export default function EstadoCuentaPage() {
         .order('created_at', { ascending: false })
         .limit(300);
       if (data) setPagosHistorial(data);
-    } catch (e) {}
+    } catch (e) { }
     setLoadingPagos(false);
   };
 
   const fetchAbonos = async () => {
-    try { const { data } = await supabase.from('pagos_reportados').select('*').order('created_at', { ascending: false }).limit(2000); if(data) setAllPagos(data); } catch(e){}
+    try { const { data } = await supabase.from('pagos_reportados').select('*').order('created_at', { ascending: false }).limit(2000); if (data) setAllPagos(data); } catch (e) { }
     try {
       const { data } = await supabase
         .from('pagos_reportados')
@@ -294,7 +294,7 @@ export default function EstadoCuentaPage() {
         const abonos = data.filter((p: any) => parseDetalles(p.detalles).es_abono === true);
         setAbonosAprobados(abonos);
       }
-    } catch(e) { console.error('fetchAbonos:', e); }
+    } catch (e) { console.error('fetchAbonos:', e); }
   };
 
   useEffect(() => {
@@ -357,7 +357,7 @@ export default function EstadoCuentaPage() {
               const rawConv = convs.find(c => c.id === cId);
               if (rawConv) {
                 let parsed = [];
-                try { parsed = JSON.parse(rawConv.detalle_cuotas); } catch(e){}
+                try { parsed = JSON.parse(rawConv.detalle_cuotas); } catch (e) { }
                 parsed.forEach((c: any) => {
                   if (data.toUpdate.includes(c.id)) c.estado = 'Pendiente';
                 });
@@ -386,7 +386,7 @@ export default function EstadoCuentaPage() {
                 const rawConv = convs.find(c => c.id === cId);
                 if (rawConv) {
                   let parsed = [];
-                  try { parsed = JSON.parse(rawConv.detalle_cuotas); } catch(e){}
+                  try { parsed = JSON.parse(rawConv.detalle_cuotas); } catch (e) { }
                   parsed.forEach((c: any) => {
                     if (data.toUpdate.includes(c.id)) c.estado = 'Pagado';
                   });
@@ -433,7 +433,7 @@ export default function EstadoCuentaPage() {
                 const rawConv = convs.find(c => c.id === sc.convId);
                 if (rawConv) {
                   let parsed = [];
-                  try { parsed = JSON.parse(rawConv.detalle_cuotas); } catch(e){}
+                  try { parsed = JSON.parse(rawConv.detalle_cuotas); } catch (e) { }
                   const cuotaObj = parsed.find((c: any) => c.id === sc.cuotaId);
                   if (cuotaObj) {
                     flatCuotas.push({ ...cuotaObj, convId: sc.convId, rawConv });
@@ -463,7 +463,7 @@ export default function EstadoCuentaPage() {
 
                 if (!convUpdates.has(c.convId)) {
                   let parsed = [];
-                  try { parsed = JSON.parse(c.rawConv.detalle_cuotas); } catch(e){}
+                  try { parsed = JSON.parse(c.rawConv.detalle_cuotas); } catch (e) { }
                   convUpdates.set(c.convId, parsed);
                 }
                 const parsedList = convUpdates.get(c.convId);
@@ -504,10 +504,10 @@ export default function EstadoCuentaPage() {
       // 4. Handle Saldo a Favor
       if (accion === 'Aprobar' && (detalles as any).saldo_favor > 0) {
         const saldoFavor = parseFloat((detalles as any).saldo_favor);
-        
+
         // Fetch current inmuebles for this taxpayer
         const { data: userInmuebles } = await supabase.from('inmuebles').select('id, saldo_favor_bs').eq('identidad', pago.identidad);
-        
+
         if (userInmuebles && userInmuebles.length > 0) {
           // Add the total saldo_favor to the first property (or distribute it, but usually adding to the first is fine)
           const firstInmueble = userInmuebles[0];
@@ -548,11 +548,25 @@ export default function EstadoCuentaPage() {
       );
       if (userInmsForCalc.length > 0) {
         if (row.referencia.startsWith('CM-')) {
+          const cleanStr = (s: any) => String(s || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+          const refClean = cleanStr(row.referencia);
+          const activeInms = userInmsForCalc.filter((i: any) => i.estado !== 'Eliminado');
+          let matchedInms = activeInms.filter((inm: any) => {
+            const inmClean = cleanStr(inm.inmueble || inm.Inmueble);
+            return inmClean.length > 2 && inmClean !== 'principal' && refClean.includes(inmClean);
+          });
+          if (matchedInms.length === 0) {
+            matchedInms = activeInms.filter((inm: any) => {
+              const codClean = cleanStr(inm.cod_cont);
+              return codClean.length > 2 && refClean.includes(codClean);
+            });
+          }
+          if (matchedInms.length === 0) matchedInms = activeInms.length > 0 ? activeInms : userInmsForCalc;
           // CM- = 1 mes: cant_inmuebles × mmv_mes × tcmmv
           let monthlyMMV = 0;
-          userInmsForCalc.forEach((inm: any) => {
+          matchedInms.forEach((inm: any) => {
             const cant = parseFloat(inm.cant_inmuebles || 1);
-            const mmv  = parseFloat(inm.mmv_mes || 0);
+            const mmv = parseFloat(inm.mmv_mes || 0);
             if (mmv > 0) monthlyMMV += cant * mmv;
           });
           if (monthlyMMV > 0) montoNumerico = parseFloat((monthlyMMV * tcmmv).toFixed(2));
@@ -604,7 +618,7 @@ export default function EstadoCuentaPage() {
 
         const pagoConvenio = (pagosConv || []).find((p: any) => {
           let d: any = {};
-          try { d = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch(e){}
+          try { d = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch (e) { }
           return d.convenio_numero || d.decreto || (d.concepto && d.concepto.toLowerCase().includes('convenio')) || (d.cuotas && d.cuotas.length > 0);
         });
 
@@ -637,16 +651,16 @@ export default function EstadoCuentaPage() {
           .order('created_at', { ascending: false });
 
         if (!pagosData || pagosData.length === 0) {
-           pagosData = allPagos;
+          pagosData = allPagos;
         }
 
         if (pagosData) {
           const pagos = pagosData.filter(p => {
-             if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
-             const d = typeof p.detalles === 'string' ? (() => { try { return JSON.parse(p.detalles); } catch(e) { return {}; } })() : p.detalles;
-             return JSON.stringify(d || {}).includes(row.referencia);
+            if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
+            const d = typeof p.detalles === 'string' ? (() => { try { return JSON.parse(p.detalles); } catch (e) { return {}; } })() : p.detalles;
+            return JSON.stringify(d || {}).includes(row.referencia);
           });
-          
+
           if (pagos.length > 0) {
             const pago = pagos[0]; // The latest payment
             const det = parseDetalles(pago.detalles);
@@ -664,12 +678,12 @@ export default function EstadoCuentaPage() {
             } else if (row.estado === 'Pagado' && pagos.length === 1 && !det.es_abono) {
               const pMontoNum = parseFloat(String(pago.monto || '0').replace(/[^\d.]/g, '')) || 0;
               if (det.saldo_favor > 0 && det.total_seleccionado > 0) {
-                 // Si generó saldo a favor, el costo real fue total_seleccionado
-                 montoNumerico = parseFloat(det.total_seleccionado);
-                 saldoFavorGenerado = parseFloat(det.saldo_favor);
-                 montoCancelado = pMontoNum;
+                // Si generó saldo a favor, el costo real fue total_seleccionado
+                montoNumerico = parseFloat(det.total_seleccionado);
+                saldoFavorGenerado = parseFloat(det.saldo_favor);
+                montoCancelado = pMontoNum;
               } else if (det?.recibos?.length === 1 && det.recibos.includes(row.referencia)) {
-                 montoNumerico = pMontoNum;
+                montoNumerico = pMontoNum;
               } else if (tasaBcvAplicada && row.referencia?.startsWith('CM-')) {
                 const matchedInm = (inmuebles as any[]).find((inm: any) =>
                   (inm.inmueble && row.referencia.includes(inm.inmueble)) ||
@@ -683,44 +697,44 @@ export default function EstadoCuentaPage() {
               }
             }
 
-          // Build historialPagos if there is more than 1 payment, or if it's an Abono
-          if (pagos.length > 1 || (pagos.length === 1 && det.es_abono === true)) {
-            let sumTotal = 0;
-            historialPagos = pagos.map(p => {
-              const pDet = parseDetalles(p.detalles);
-              let pTipo = p.tipo || '';
-              let pFormaPagoStr = (pTipo === 'Debito' || pTipo.toLowerCase().includes('punto')) ? 'PUNTO DE VENTA' : 'TRANSFERENCIA';
-              let pFecha = p.created_at ? new Date(p.created_at).toLocaleDateString('es-VE') : '---';
-              if (pDet.fecha_transaccion) {
-                // handle YYYY-MM-DD
-                const parts = pDet.fecha_transaccion.split('-');
-                if (parts.length === 3) pFecha = `${parts[2]}/${parts[1]}/${parts[0]}`;
-                else pFecha = pDet.fecha_transaccion;
-              }
-              const pMonto = parseFloat(String(p.monto || '0').replace(/[^\d.]/g, '')) || 0;
-              sumTotal += pMonto;
-              return {
-                formaPago: pFormaPagoStr,
-                banco: p.banco || '---',
-                referencia: p.referencia || '---',
-                monto: pMonto,
-                fecha: pFecha
-              };
-            }).reverse(); // chronological order
+            // Build historialPagos if there is more than 1 payment, or if it's an Abono
+            if (pagos.length > 1 || (pagos.length === 1 && det.es_abono === true)) {
+              let sumTotal = 0;
+              historialPagos = pagos.map(p => {
+                const pDet = parseDetalles(p.detalles);
+                let pTipo = p.tipo || '';
+                let pFormaPagoStr = (pTipo === 'Debito' || pTipo.toLowerCase().includes('punto')) ? 'PUNTO DE VENTA' : 'TRANSFERENCIA';
+                let pFecha = p.created_at ? new Date(p.created_at).toLocaleDateString('es-VE') : '---';
+                if (pDet.fecha_transaccion) {
+                  // handle YYYY-MM-DD
+                  const parts = pDet.fecha_transaccion.split('-');
+                  if (parts.length === 3) pFecha = `${parts[2]}/${parts[1]}/${parts[0]}`;
+                  else pFecha = pDet.fecha_transaccion;
+                }
+                const pMonto = parseFloat(String(p.monto || '0').replace(/[^\d.]/g, '')) || 0;
+                sumTotal += pMonto;
+                return {
+                  formaPago: pFormaPagoStr,
+                  banco: p.banco || '---',
+                  referencia: p.referencia || '---',
+                  monto: pMonto,
+                  fecha: pFecha
+                };
+              }).reverse(); // chronological order
 
-            if (row.estado === 'Pagado') {
-              if (saldoFavorGenerado === 0) {
-                 montoNumerico = sumTotal; // The total of the receipt is the sum of all payments for this invoice
-              }
-              // If it's single payment we don't necessarily want to say PAGO MULTIPLE, but keep existing logic
-              if (pagos.length > 1) {
-                formaPagoStr = 'PAGO MULTIPLE';
-                bancoReal = 'MULTIPLES BANCOS';
-                referenciaReal = 'VARIAS REFERENCIAS';
+              if (row.estado === 'Pagado') {
+                if (saldoFavorGenerado === 0) {
+                  montoNumerico = sumTotal; // The total of the receipt is the sum of all payments for this invoice
+                }
+                // If it's single payment we don't necessarily want to say PAGO MULTIPLE, but keep existing logic
+                if (pagos.length > 1) {
+                  formaPagoStr = 'PAGO MULTIPLE';
+                  bancoReal = 'MULTIPLES BANCOS';
+                  referenciaReal = 'VARIAS REFERENCIAS';
+                }
               }
             }
           }
-        }
         }
       } catch (error) {
         if (row.estado === 'Pagado') {
@@ -766,11 +780,11 @@ export default function EstadoCuentaPage() {
     // ── Construir conceptos con TODOS los meses del contribuyente ──
     // Si el recibo ya fue pagado o es abono, mostrar solo ese mes
     // Si es Pendiente/Por Verificar, mostrar todos los meses pendientes del contribuyente
-    const MESES_TXT = ['ENERO','FEBRERO','MARZO','ABRIL','MAYO','JUNIO','JULIO','AGOSTO','SEPTIEMBRE','OCTUBRE','NOVIEMBRE','DICIEMBRE'];
+    const MESES_TXT = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
     const getMesTxt = (emision: string) => {
       if (!emision) return '---';
       const parts = emision.split('-');
-      if (parts.length >= 2) return `${MESES_TXT[parseInt(parts[1])-1]} ${parts[0]}`;
+      if (parts.length >= 2) return `${MESES_TXT[parseInt(parts[1]) - 1]} ${parts[0]}`;
       return emision;
     };
 
@@ -792,7 +806,7 @@ export default function EstadoCuentaPage() {
         if (todasFacturas && todasFacturas.length > 0) {
           // Calcular monto para cada recibo usando tcmmv si está disponible
           const userInmsForAll = (inmuebles as any[]).filter((inm: any) =>
-            (inm.identidad || '').replace(/-/g,'').toUpperCase() === idClean
+            (inm.identidad || '').replace(/-/g, '').toUpperCase() === idClean
           );
           const facFechas = todasFacturas.map((f: any) => f.emision).filter(Boolean).sort();
           let periodoGlobal = '';
@@ -811,20 +825,28 @@ export default function EstadoCuentaPage() {
 
             if (tcmmv && tcmmv > 0 && userInmsForAll.length > 0 && f.estado !== 'Pagado' && f.estado !== 'Abonado') {
               if (f.referencia?.startsWith('CM-') && f.estado !== 'Abonado') {
-                let matchedInmuebles = userInmsForAll;
-                
-                // Extraer el ID del local de la referencia (ej: I-000080 de CM-I-000080-09-2026)
-                const match = f.referencia.match(/(I-\d+|C-\d+)/);
-                if (match) {
-                  const possibleInmId = match[0];
-                  const specificInm = userInmsForAll.filter((inm: any) => inm.inmueble === possibleInmId || inm.cod_cont === possibleInmId || inm.Inmueble === possibleInmId);
-                  if (specificInm.length > 0) {
-                    matchedInmuebles = specificInm;
-                    descripcionBase += ` (Local/Inmueble: ${possibleInmId})`;
+                const cleanStr = (s: any) => String(s || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+                const refClean = cleanStr(f.referencia);
+                const activeInms = userInmsForAll.filter((i: any) => i.estado !== 'Eliminado');
+                let matchedInmuebles = activeInms.filter((inm: any) => {
+                  const inmClean = cleanStr(inm.inmueble || inm.Inmueble);
+                  return inmClean.length > 2 && inmClean !== 'principal' && refClean.includes(inmClean);
+                });
+
+                if (matchedInmuebles.length === 0) {
+                  // Extraer el ID del local de la referencia (ej: I-000080 de CM-I-000080-09-2026)
+                  const match = f.referencia.match(/(I-\d+|C-\d+)/);
+                  if (match) {
+                    const possibleInmId = match[0];
+                    const specificInm = activeInms.filter((inm: any) => inm.inmueble === possibleInmId || inm.cod_cont === possibleInmId || inm.Inmueble === possibleInmId);
+                    if (specificInm.length > 0) {
+                      matchedInmuebles = specificInm;
+                      descripcionBase += ` (Local/Inmueble: ${possibleInmId})`;
+                    }
                   }
-                } else {
-                  // Si no especifica un inmueble o local particular (ej. CM-N14117 de condominio completo), toma todos los inmuebles
-                  matchedInmuebles = userInmsForAll;
+                }
+                if (matchedInmuebles.length === 0) {
+                  matchedInmuebles = activeInms.length > 0 ? activeInms : userInmsForAll;
                 }
 
                 let mmv = 0;
@@ -842,7 +864,7 @@ export default function EstadoCuentaPage() {
           });
           totalConceptos = conceptos.reduce((s, cp) => s + cp.total, 0);
         }
-      } catch(e) { console.warn('Error cargando todos los meses:', e); }
+      } catch (e) { console.warn('Error cargando todos los meses:', e); }
     }
 
     // Fallback si no se cargaron meses: usar solo el mes del recibo clickeado
@@ -927,7 +949,7 @@ export default function EstadoCuentaPage() {
     setLoadingTasa(false);
   };
 
-  
+
   const exportarAExcel = async () => {
     try {
       const { exportToExcelWithLogos } = await import('@/lib/excelExport');
@@ -940,7 +962,7 @@ export default function EstadoCuentaPage() {
         Estado: f.estado
       }));
       await exportToExcelWithLogos(data, "EstadoDeCuenta_" + new Date().toISOString().split('T')[0] + ".xlsx", "EstadoCuenta");
-    } catch(e) {
+    } catch (e) {
       alert("Error exportando a Excel");
     }
   };
@@ -954,16 +976,16 @@ export default function EstadoCuentaPage() {
       alert("Debes actualizar la tasa TCMMV primero.");
       return;
     }
-    
+
     if (!confirm(`┬┐Generar facturaci├│n usando TCMMV de ${tcmmv} Bs? Esto recibir├í a los ${inmuebles.length} inmuebles.`)) {
       return;
     }
 
     setIsGenerating(true);
-    
+
     let noConfigurados: string[] = [];
     const nuevasFacturas = [];
-    
+
     // Obtener mes actual
     const fecha = new Date();
     const emision = fecha.toISOString().split('T')[0];
@@ -974,17 +996,17 @@ export default function EstadoCuentaPage() {
       const inm = inmuebles[i];
       const actividad = inm.actividad_principal;
       const clasificacion = inm.clasificacion || 'A';
-      
+
       const tarifasPorActividad = (tarifasData as any)[actividad];
-      
+
       if (!tarifasPorActividad) {
         if (!noConfigurados.includes(actividad)) noConfigurados.push(actividad);
         continue;
       }
-      
+
       const tarifaMMV = tarifasPorActividad[clasificacion] || tarifasPorActividad['A'];
       const montoCalculado = (tarifaMMV * tcmmv).toFixed(2);
-      
+
       nuevasFacturas.push({
         referencia: `FAC-${Date.now().toString().slice(-6)}-${i}`,
         identidad: inm.identidad,
@@ -1002,8 +1024,8 @@ export default function EstadoCuentaPage() {
 
     // Insertar masivo (en lotes si es necesario, pero supabase acepta arrays grandes)
     // Para simplificar enviamos de 500 en 500
-    for(let i=0; i<nuevasFacturas.length; i+=500){
-      const chunk = nuevasFacturas.slice(i, i+500);
+    for (let i = 0; i < nuevasFacturas.length; i += 500) {
+      const chunk = nuevasFacturas.slice(i, i + 500);
       await supabase.from('facturas').insert(chunk);
     }
 
@@ -1037,9 +1059,9 @@ export default function EstadoCuentaPage() {
 
       if (error) throw error;
 
-      
-      try { await supabase.from('audit_logs').insert({ usuario: cajero, accion: `FACTURA_${actionModal.action.toUpperCase()}`, detalles: `Recibo ${actionModal.recibo.referencia} ${nuevoEstado.toLowerCase()}. Motivo: ${actionModal.nota}` }); } catch(ae) {}
-      
+
+      try { await supabase.from('audit_logs').insert({ usuario: cajero, accion: `FACTURA_${actionModal.action.toUpperCase()}`, detalles: `Recibo ${actionModal.recibo.referencia} ${nuevoEstado.toLowerCase()}. Motivo: ${actionModal.nota}` }); } catch (ae) { }
+
       alert(`Recibo ${actionModal.action.toLowerCase()}a correctamente.`);
       setActionModal({ isOpen: false, action: 'Anular', recibo: null, nota: '' });
       window.location.reload()
@@ -1051,8 +1073,8 @@ export default function EstadoCuentaPage() {
   const columns = [
     { key: 'referencia', header: 'Nro. Recibo' },
     { key: 'contribuyente', header: 'Contribuyente' },
-    { 
-      key: 'monto', 
+    {
+      key: 'monto',
       header: 'Monto',
       render: (row: any) => {
         let monto = Number(parseFloat(String(row.monto || '0').replace(/[^\d.]/g, '')));
@@ -1081,64 +1103,65 @@ export default function EstadoCuentaPage() {
         }
         if (row.estado === 'Pagado') {
           const pRel = allPagos.filter(p => {
-if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
-            const d = typeof p.detalles === 'string' ? (() => { try { return JSON.parse(p.detalles); } catch(e){return {}}})() : p.detalles;
+            if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
+            const d = typeof p.detalles === 'string' ? (() => { try { return JSON.parse(p.detalles); } catch (e) { return {} } })() : p.detalles;
             return JSON.stringify(d || {}).includes(row.referencia);
           });
           if (pRel.length > 0) {
             const exactPayment = pRel.find(p => {
-               const d = typeof p.detalles === 'string' ? (() => { try { return JSON.parse(p.detalles); } catch(e){return {}}})() : p.detalles;
-               return d?.recibos?.length === 1 && d.recibos.includes(row.referencia);
+              const d = typeof p.detalles === 'string' ? (() => { try { return JSON.parse(p.detalles); } catch (e) { return {} } })() : p.detalles;
+              return d?.recibos?.length === 1 && d.recibos.includes(row.referencia);
             });
             if (exactPayment) {
-               monto = parseFloat(String(exactPayment.monto || '0').replace(/[^\d.]/g, '')) || 0;
+              monto = parseFloat(String(exactPayment.monto || '0').replace(/[^\d.]/g, '')) || 0;
             } else if (pRel.length > 1) {
-               monto = pRel.reduce((s, p) => s + (parseFloat(String(p.monto || '0').replace(/[^\d.]/g, '')) || 0), 0);
+              monto = pRel.reduce((s, p) => s + (parseFloat(String(p.monto || '0').replace(/[^\d.]/g, '')) || 0), 0);
             } else {
-               const det = typeof pRel[0].detalles === 'string' ? (() => { try { return JSON.parse(pRel[0].detalles); } catch(e){return {}}})() : pRel[0].detalles;
-               const tasa = det?.tasa_bcv || pRel[0].tasa_bcv;
-               if (tasa && row.referencia?.startsWith('CM-')) {
-                 const matchedInm = inmuebles.find((inm: any) =>
-                   (inm.inmueble && row.referencia.includes(inm.inmueble)) ||
-                   (inm.cod_cont && row.referencia.includes(inm.cod_cont))
-                 );
-                 if (matchedInm) {
-                   const cant = parseFloat(String(matchedInm.cant_inmuebles || 1));
-                   const mmv = parseFloat(String(matchedInm.mmv_mes || 0));
-                   if (mmv > 0) monto = parseFloat((cant * mmv * tasa).toFixed(2));
-                 }
-               }
+              const det = typeof pRel[0].detalles === 'string' ? (() => { try { return JSON.parse(pRel[0].detalles); } catch (e) { return {} } })() : pRel[0].detalles;
+              const tasa = det?.tasa_bcv || pRel[0].tasa_bcv;
+              if (tasa && row.referencia?.startsWith('CM-')) {
+                const matchedInm = inmuebles.find((inm: any) =>
+                  (inm.inmueble && row.referencia.includes(inm.inmueble)) ||
+                  (inm.cod_cont && row.referencia.includes(inm.cod_cont))
+                );
+                if (matchedInm) {
+                  const cant = parseFloat(String(matchedInm.cant_inmuebles || 1));
+                  const mmv = parseFloat(String(matchedInm.mmv_mes || 0));
+                  if (mmv > 0) monto = parseFloat((cant * mmv * tasa).toFixed(2));
+                }
+              }
             }
           }
         }
-        return `Bs. ${monto.toLocaleString('es-VE', {minimumFractionDigits:2, maximumFractionDigits:2})}`;
+        return `Bs. ${monto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       }
     },
-    { key: 'estado', header: 'Estado', render: (row: any) => {
-      let det: any = {};
-      det = typeof row.detalles === 'string' ? {} : (row.detalles || {});
-      if (typeof row.detalles === 'string') {
-        try { det = typeof row.detalles === 'string' ? JSON.parse(row.detalles) : (row.detalles || {}); } catch(e){}
+    {
+      key: 'estado', header: 'Estado', render: (row: any) => {
+        let det: any = {};
+        det = typeof row.detalles === 'string' ? {} : (row.detalles || {});
+        if (typeof row.detalles === 'string') {
+          try { det = typeof row.detalles === 'string' ? JSON.parse(row.detalles) : (row.detalles || {}); } catch (e) { }
+        }
+        return (
+          <div>
+            <span className={`px-2 py-1 rounded text-xs font-semibold ${row.estado === 'Pagado' ? 'bg-green-100 text-green-700' :
+                row.estado === 'Pendiente' ? 'bg-yellow-100 text-yellow-700' :
+                  row.estado === 'Anulado' ? 'bg-red-100 text-red-700' :
+                    row.estado === 'Reversado' ? 'bg-orange-100 text-orange-700' :
+                      'bg-slate-100 text-slate-700'
+              }`}>{row.estado}</span>
+            {det.nota_anulacion && (
+              <div className="text-[10px] text-red-600 mt-0.5 max-w-[180px]" title={`${det.accion}: ${det.nota_anulacion}`}>
+                ⚠ {det.nota_anulacion}
+              </div>
+            )}
+          </div>
+        );
       }
-      return (
-        <div>
-          <span className={`px-2 py-1 rounded text-xs font-semibold ${
-            row.estado === 'Pagado' ? 'bg-green-100 text-green-700' :
-            row.estado === 'Pendiente' ? 'bg-yellow-100 text-yellow-700' :
-            row.estado === 'Anulado' ? 'bg-red-100 text-red-700' :
-            row.estado === 'Reversado' ? 'bg-orange-100 text-orange-700' :
-            'bg-slate-100 text-slate-700'
-          }`}>{row.estado}</span>
-          {det.nota_anulacion && (
-            <div className="text-[10px] text-red-600 mt-0.5 max-w-[180px]" title={`${det.accion}: ${det.nota_anulacion}`}>
-              ⚠ {det.nota_anulacion}
-            </div>
-          )}
-        </div>
-      );
-    } },
-    { 
-      key: 'emision', 
+    },
+    {
+      key: 'emision',
       header: 'F. Emisión',
       render: (row: any) => {
         if (!row.emision) return '---';
@@ -1148,8 +1171,8 @@ if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
         return row.emision;
       }
     },
-    { 
-      key: 'vencimiento', 
+    {
+      key: 'vencimiento',
       header: 'F. Vencimiento',
       render: (row: any) => {
         if (!row.vencimiento) return '---';
@@ -1159,67 +1182,69 @@ if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
         return row.vencimiento;
       }
     },
-    { key: 'actions', header: 'Acciones', render: (row: any) => (
-      <div className="flex gap-2">
-        <button 
-          onClick={() => handleOpenRecibo(row)}
-          className="bg-blue-50 text-blue-600 hover:bg-blue-100 px-3 py-1.5 rounded text-xs flex items-center gap-2 transition-colors font-medium border border-blue-200"
-          title="Ver Recibo"
-        >
-          <Printer size={14} />
-        </button>
-        {(row.estado === 'Pendiente' || row.estado === 'Pagado') && (
-          <>
-            <button 
-              onClick={() => setActionModal({ isOpen: true, action: 'Reversar', recibo: row, nota: '' })}
-              className="bg-orange-50 text-orange-600 hover:bg-orange-100 px-3 py-1.5 rounded text-xs transition-colors font-medium border border-orange-200"
-              title="Reversar Recibo"
-            >
-              Reversar
-            </button>
-            <button 
-              onClick={() => setActionModal({ isOpen: true, action: 'Anular', recibo: row, nota: '' })}
-              className="bg-red-50 text-red-600 hover:bg-red-100 px-3 py-1.5 rounded text-xs transition-colors font-medium border border-red-200"
-              title="Anular Recibo"
-            >
-              Anular
-            </button>
-            <button 
-              onClick={() => setActionModal({ isOpen: true, action: 'Condonar', recibo: row, nota: '' })}
-              className="bg-purple-50 text-purple-600 hover:bg-purple-100 px-3 py-1.5 rounded text-xs transition-colors font-medium border border-purple-200"
-              title="Condonar Deuda"
-            >
-              Condonar
-            </button>
-          </>
-        )}
-        {row.estado === 'Por Verificar' && (
-          <button 
-            onClick={() => {
-              window.location.href = `/admin/caja/conciliacion?buscar=${encodeURIComponent(row.identidad || row.referencia || '')}`;
-            }}
-            className="bg-orange-50 text-orange-600 hover:bg-orange-100 px-3 py-1.5 rounded text-xs transition-colors font-medium border border-orange-200 flex items-center gap-1 shadow-sm"
-            title="Ir a conciliar transferencia en Caja"
+    {
+      key: 'actions', header: 'Acciones', render: (row: any) => (
+        <div className="flex gap-2">
+          <button
+            onClick={() => handleOpenRecibo(row)}
+            className="bg-blue-50 text-blue-600 hover:bg-blue-100 px-3 py-1.5 rounded text-xs flex items-center gap-2 transition-colors font-medium border border-blue-200"
+            title="Ver Recibo"
           >
-            <CheckCircle size={14} /> Verificar
+            <Printer size={14} />
           </button>
-        )}
-      </div>
-    ) }
+          {(row.estado === 'Pendiente' || row.estado === 'Pagado') && (
+            <>
+              <button
+                onClick={() => setActionModal({ isOpen: true, action: 'Reversar', recibo: row, nota: '' })}
+                className="bg-orange-50 text-orange-600 hover:bg-orange-100 px-3 py-1.5 rounded text-xs transition-colors font-medium border border-orange-200"
+                title="Reversar Recibo"
+              >
+                Reversar
+              </button>
+              <button
+                onClick={() => setActionModal({ isOpen: true, action: 'Anular', recibo: row, nota: '' })}
+                className="bg-red-50 text-red-600 hover:bg-red-100 px-3 py-1.5 rounded text-xs transition-colors font-medium border border-red-200"
+                title="Anular Recibo"
+              >
+                Anular
+              </button>
+              <button
+                onClick={() => setActionModal({ isOpen: true, action: 'Condonar', recibo: row, nota: '' })}
+                className="bg-purple-50 text-purple-600 hover:bg-purple-100 px-3 py-1.5 rounded text-xs transition-colors font-medium border border-purple-200"
+                title="Condonar Deuda"
+              >
+                Condonar
+              </button>
+            </>
+          )}
+          {row.estado === 'Por Verificar' && (
+            <button
+              onClick={() => {
+                window.location.href = `/admin/caja/conciliacion?buscar=${encodeURIComponent(row.identidad || row.referencia || '')}`;
+              }}
+              className="bg-orange-50 text-orange-600 hover:bg-orange-100 px-3 py-1.5 rounded text-xs transition-colors font-medium border border-orange-200 flex items-center gap-1 shadow-sm"
+              title="Ir a conciliar transferencia en Caja"
+            >
+              <CheckCircle size={14} /> Verificar
+            </button>
+          )}
+        </div>
+      )
+    }
   ];
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto p-6">
-      
+
       {/* Tabs */}
       <div className="flex border-b border-slate-200">
-        <button 
+        <button
           onClick={() => setActiveTab('General')}
           className={`px-6 py-3 font-semibold text-sm transition-colors ${activeTab === 'General' ? 'border-b-2 border-blue-600 text-blue-700' : 'text-slate-500 hover:text-slate-700'}`}
         >
           Estado de Cuenta General
         </button>
-        <button 
+        <button
           onClick={() => setActiveTab('PorVerificar')}
           className={`px-6 py-3 font-semibold text-sm transition-colors ${activeTab === 'PorVerificar' ? 'border-b-2 border-orange-600 text-orange-700' : 'text-slate-500 hover:text-slate-700'} flex items-center gap-2`}
         >
@@ -1228,7 +1253,7 @@ if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
             <span className="bg-orange-500 text-white text-[10px] px-2 py-0.5 rounded-full">{pagosVerificar.length}</span>
           )}
         </button>
-        <button 
+        <button
           onClick={() => setActiveTab('Historial')}
           className={`px-6 py-3 font-semibold text-sm transition-colors ${activeTab === 'Historial' ? 'border-b-2 border-indigo-600 text-indigo-700' : 'text-slate-500 hover:text-slate-700'} flex items-center gap-2`}
         >
@@ -1239,183 +1264,182 @@ if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
       {activeTab === 'General' && (
         <>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2">
-            <FileSpreadsheet className="w-5 h-5 text-slate-700" />
-            <h1 className="text-lg font-semibold text-slate-800 uppercase tracking-wide">
-              Estado de Cuenta General
-            </h1>
-          </div>
-          {/* Filtro por estado */}
-          <select
-            value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value)}
-            className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            <option value="Todos">Todos los estados</option>
-            <option value="Pagado">Pagado</option>
-            <option value="Pendiente">Pendiente</option>
-            <option value="Por Verificar">Por Verificar</option>
-            <option value="Anulado">Anulado</option>
-            <option value="Reversado">Reversado</option>
-          </select>
-          <span className="text-xs text-slate-500 font-medium">
-            {loadingFacturas ? 'Cargando...' : `${filteredFacturas.length} registros`}
-          </span>
-        </div>
-        
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Botón Refrescar recibos */}
-          <button
-            onClick={fetchFacturasDb}
-            disabled={loadingFacturas}
-            className="bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-300 px-3 py-2 rounded text-sm font-medium transition-colors flex items-center gap-2"
-            title="Refrescar lista de recibos"
-          >
-            <RefreshCw size={14} className={loadingFacturas ? 'animate-spin' : ''} />
-            Refrescar
-          </button>
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet className="w-5 h-5 text-slate-700" />
+                <h1 className="text-lg font-semibold text-slate-800 uppercase tracking-wide">
+                  Estado de Cuenta General
+                </h1>
+              </div>
+              {/* Filtro por estado */}
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="Todos">Todos los estados</option>
+                <option value="Pagado">Pagado</option>
+                <option value="Pendiente">Pendiente</option>
+                <option value="Por Verificar">Por Verificar</option>
+                <option value="Anulado">Anulado</option>
+                <option value="Reversado">Reversado</option>
+              </select>
+              <span className="text-xs text-slate-500 font-medium">
+                {loadingFacturas ? 'Cargando...' : `${filteredFacturas.length} registros`}
+              </span>
+            </div>
 
-          <div className="bg-slate-100 px-3 py-1.5 rounded-lg flex items-center gap-2 border border-slate-200">
-            <span className="text-xs font-medium text-slate-500">TCMMV (Euro):</span>
-            <span className="text-sm font-bold text-slate-800">
-              {tcmmv ? `${tcmmv} Bs` : '---'}
-            </span>
-            <button 
-              onClick={actualizarTasa}
-              disabled={loadingTasa}
-              className="ml-2 text-slate-400 hover:text-blue-600 transition-colors"
-              title="Actualizar Tasa desde BCV"
-            >
-              <RefreshCw size={14} className={loadingTasa ? 'animate-spin' : ''} />
-            </button>
-          </div>
+            <div className="flex flex-wrap items-center gap-3">
+              {/* Botón Refrescar recibos */}
+              <button
+                onClick={fetchFacturasDb}
+                disabled={loadingFacturas}
+                className="bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-300 px-3 py-2 rounded text-sm font-medium transition-colors flex items-center gap-2"
+                title="Refrescar lista de recibos"
+              >
+                <RefreshCw size={14} className={loadingFacturas ? 'animate-spin' : ''} />
+                Refrescar
+              </button>
 
-          <button 
-            onClick={handleTest6Meses}
-            className="bg-purple-600 text-white hover:bg-purple-700 px-4 py-2 rounded text-sm font-medium transition-colors shadow-sm"
-          >
-            Prueba 6 Meses
-          </button>
-          
-          <button 
-            onClick={generarFacturacionMensual}
-            disabled={isGenerating || !tcmmv}
-            className="bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 px-4 py-2 rounded text-sm font-medium transition-colors flex items-center gap-2 shadow-sm"
-          >
-            <Zap className="w-4 h-4" /> 
-            {isGenerating ? 'Generando...' : 'Generar Emisión de recibos'}
-          </button>
-          <button 
-            onClick={exportarAExcel}
-            className="bg-blue-600 text-white hover:bg-blue-700 px-4 py-2 rounded text-sm font-medium transition-colors shadow-sm flex items-center gap-2"
-          >
-            <Download className="w-4 h-4" /> Exportar a Excel
-          </button>
-          <button 
-            onClick={enviarCorreosMasivos}
-            className="bg-indigo-600 text-white hover:bg-indigo-700 px-4 py-2 rounded text-sm font-medium transition-colors shadow-sm flex items-center gap-2"
-          >
-            Envío Masivo Correos
-          </button>
-          </div>
-        </div>
-        
-        {/* ACTION MODAL */}
-        {actionModal.isOpen && (
-          <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 animate-in zoom-in-95 duration-200">
-              <div className="flex justify-between items-center mb-4">
-                <h2 className={`text-xl font-bold ${actionModal.action === 'Anular' ? 'text-red-700' : 'text-orange-700'}`}>
-                  {actionModal.action} Recibo
-                </h2>
-                <button 
-                  onClick={() => setActionModal({ isOpen: false, action: 'Anular', recibo: null, nota: '' })} 
-                  className="text-slate-400 hover:text-slate-600"
+              <div className="bg-slate-100 px-3 py-1.5 rounded-lg flex items-center gap-2 border border-slate-200">
+                <span className="text-xs font-medium text-slate-500">TCMMV (Euro):</span>
+                <span className="text-sm font-bold text-slate-800">
+                  {tcmmv ? `${tcmmv} Bs` : '---'}
+                </span>
+                <button
+                  onClick={actualizarTasa}
+                  disabled={loadingTasa}
+                  className="ml-2 text-slate-400 hover:text-blue-600 transition-colors"
+                  title="Actualizar Tasa desde BCV"
                 >
-                  <X size={20} />
+                  <RefreshCw size={14} className={loadingTasa ? 'animate-spin' : ''} />
                 </button>
               </div>
-              
-              <div className="bg-slate-50 p-4 rounded-lg mb-4 text-sm text-slate-700">
-                <p><strong>Nro. Recibo:</strong> {actionModal.recibo.referencia}</p>
-                <p><strong>Contribuyente:</strong> {actionModal.recibo.contribuyente}</p>
-                <p><strong>Monto:</strong> {actionModal.recibo.monto}</p>
-              </div>
 
-              <div className="space-y-3">
-                <label className="block text-sm font-semibold text-slate-700">
-                  Comentario / Motivo (Obligatorio) *
-                </label>
-                <textarea 
-                  value={actionModal.nota}
-                  onChange={(e) => setActionModal(prev => ({ ...prev, nota: e.target.value }))}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[100px] resize-none"
-                  placeholder={`Por favor describe por qu├⌐ se est├í ${actionModal.action.toLowerCase()}ndo esta recibo...`}
-                />
-              </div>
+              <button
+                onClick={handleTest6Meses}
+                className="bg-purple-600 text-white hover:bg-purple-700 px-4 py-2 rounded text-sm font-medium transition-colors shadow-sm"
+              >
+                Prueba 6 Meses
+              </button>
 
-              <div className="flex justify-end gap-3 mt-6">
-                <button 
-                  onClick={() => setActionModal({ isOpen: false, action: 'Anular', recibo: null, nota: '' })} 
-                  className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
-                >
-                  Cancelar
-                </button>
-                <button 
-                  onClick={handleActionSubmit}
-                  className={`px-4 py-2 text-sm font-bold text-white rounded-lg transition-colors shadow-sm ${
-                    actionModal.action === 'Anular' ? 'bg-red-600 hover:bg-red-700' : 'bg-orange-600 hover:bg-orange-700'
-                  }`}
-                >
-                  Confirmar {actionModal.action}
-                </button>
-              </div>
+              <button
+                onClick={generarFacturacionMensual}
+                disabled={isGenerating || !tcmmv}
+                className="bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 px-4 py-2 rounded text-sm font-medium transition-colors flex items-center gap-2 shadow-sm"
+              >
+                <Zap className="w-4 h-4" />
+                {isGenerating ? 'Generando...' : 'Generar Emisión de recibos'}
+              </button>
+              <button
+                onClick={exportarAExcel}
+                className="bg-blue-600 text-white hover:bg-blue-700 px-4 py-2 rounded text-sm font-medium transition-colors shadow-sm flex items-center gap-2"
+              >
+                <Download className="w-4 h-4" /> Exportar a Excel
+              </button>
+              <button
+                onClick={enviarCorreosMasivos}
+                className="bg-indigo-600 text-white hover:bg-indigo-700 px-4 py-2 rounded text-sm font-medium transition-colors shadow-sm flex items-center gap-2"
+              >
+                Envío Masivo Correos
+              </button>
             </div>
           </div>
-        )}
 
-        {/* Desglose anual de deuda */}
-        {filterStatus === 'Todos' || filterStatus === 'Pendiente' ? (() => {
-          const pendientes = facturasDb.filter((f: any) => f.estado === 'Pendiente');
-          const yearsMap: Record<string, {total: number, count: number}> = {};
-          pendientes.forEach((f: any) => {
-            const key = f.emision ? f.emision.substring(0, 4) : 'Sin Año';
-            const monto = parseFloat((f.monto || '0').toString().replace(/[^\d.]/g, ''));
-            if (!yearsMap[key]) yearsMap[key] = { total: 0, count: 0 };
-            yearsMap[key].total += monto;
-            yearsMap[key].count += 1;
-          });
-          const yearsArray = Object.entries(yearsMap).sort(([a], [b]) => a.localeCompare(b));
-          const totalPendiente = pendientes.reduce((acc: number, f: any) => acc + parseFloat((f.monto || '0').toString().replace(/[^\d.]/g, '')), 0);
-          const fmt = (v: number) => v.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-          if (yearsArray.length === 0) return null;
-          return (
-            <div className="bg-white rounded-lg border border-slate-200 shadow-sm mb-4 overflow-hidden">
-              <div className="bg-slate-50 px-4 py-2 border-b border-slate-200 flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-600 uppercase tracking-wide">Desglose Anual de Deuda Pendiente</span>
-                <span className="text-xs font-bold text-red-600">Total: {fmt(totalPendiente)} Bs</span>
-              </div>
-              <div className="p-3 flex flex-wrap gap-2">
-                {yearsArray.map(([year, { total, count }]) => {
-                  return (
-                    <div key={year} className="flex flex-col items-center bg-red-50 border border-red-200 rounded-lg px-4 py-2 min-w-[120px]">
-                      <span className="text-xs font-bold text-red-500 uppercase">AÑO {year}</span>
-                      <span className="text-sm font-bold text-slate-800">{fmt(total)} Bs</span>
-                      <span className="text-[10px] text-slate-400">{count} recibo{count > 1 ? 's' : ''}</span>
-                    </div>
-                  );
-                })}
+          {/* ACTION MODAL */}
+          {actionModal.isOpen && (
+            <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+              <div className="bg-white rounded-xl shadow-xl max-w-md w-full p-6 animate-in zoom-in-95 duration-200">
+                <div className="flex justify-between items-center mb-4">
+                  <h2 className={`text-xl font-bold ${actionModal.action === 'Anular' ? 'text-red-700' : 'text-orange-700'}`}>
+                    {actionModal.action} Recibo
+                  </h2>
+                  <button
+                    onClick={() => setActionModal({ isOpen: false, action: 'Anular', recibo: null, nota: '' })}
+                    className="text-slate-400 hover:text-slate-600"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+
+                <div className="bg-slate-50 p-4 rounded-lg mb-4 text-sm text-slate-700">
+                  <p><strong>Nro. Recibo:</strong> {actionModal.recibo.referencia}</p>
+                  <p><strong>Contribuyente:</strong> {actionModal.recibo.contribuyente}</p>
+                  <p><strong>Monto:</strong> {actionModal.recibo.monto}</p>
+                </div>
+
+                <div className="space-y-3">
+                  <label className="block text-sm font-semibold text-slate-700">
+                    Comentario / Motivo (Obligatorio) *
+                  </label>
+                  <textarea
+                    value={actionModal.nota}
+                    onChange={(e) => setActionModal(prev => ({ ...prev, nota: e.target.value }))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 min-h-[100px] resize-none"
+                    placeholder={`Por favor describe por qu├⌐ se est├í ${actionModal.action.toLowerCase()}ndo esta recibo...`}
+                  />
+                </div>
+
+                <div className="flex justify-end gap-3 mt-6">
+                  <button
+                    onClick={() => setActionModal({ isOpen: false, action: 'Anular', recibo: null, nota: '' })}
+                    className="px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={handleActionSubmit}
+                    className={`px-4 py-2 text-sm font-bold text-white rounded-lg transition-colors shadow-sm ${actionModal.action === 'Anular' ? 'bg-red-600 hover:bg-red-700' : 'bg-orange-600 hover:bg-orange-700'
+                      }`}
+                  >
+                    Confirmar {actionModal.action}
+                  </button>
+                </div>
               </div>
             </div>
-          );
-        })() : null}
+          )}
 
-        <DataTable data={filteredFacturas} columns={columns} itemsPerPage={10} />
+          {/* Desglose anual de deuda */}
+          {filterStatus === 'Todos' || filterStatus === 'Pendiente' ? (() => {
+            const pendientes = facturasDb.filter((f: any) => f.estado === 'Pendiente');
+            const yearsMap: Record<string, { total: number, count: number }> = {};
+            pendientes.forEach((f: any) => {
+              const key = f.emision ? f.emision.substring(0, 4) : 'Sin Año';
+              const monto = parseFloat((f.monto || '0').toString().replace(/[^\d.]/g, ''));
+              if (!yearsMap[key]) yearsMap[key] = { total: 0, count: 0 };
+              yearsMap[key].total += monto;
+              yearsMap[key].count += 1;
+            });
+            const yearsArray = Object.entries(yearsMap).sort(([a], [b]) => a.localeCompare(b));
+            const totalPendiente = pendientes.reduce((acc: number, f: any) => acc + parseFloat((f.monto || '0').toString().replace(/[^\d.]/g, '')), 0);
+            const fmt = (v: number) => v.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            if (yearsArray.length === 0) return null;
+            return (
+              <div className="bg-white rounded-lg border border-slate-200 shadow-sm mb-4 overflow-hidden">
+                <div className="bg-slate-50 px-4 py-2 border-b border-slate-200 flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-600 uppercase tracking-wide">Desglose Anual de Deuda Pendiente</span>
+                  <span className="text-xs font-bold text-red-600">Total: {fmt(totalPendiente)} Bs</span>
+                </div>
+                <div className="p-3 flex flex-wrap gap-2">
+                  {yearsArray.map(([year, { total, count }]) => {
+                    return (
+                      <div key={year} className="flex flex-col items-center bg-red-50 border border-red-200 rounded-lg px-4 py-2 min-w-[120px]">
+                        <span className="text-xs font-bold text-red-500 uppercase">AÑO {year}</span>
+                        <span className="text-sm font-bold text-slate-800">{fmt(total)} Bs</span>
+                        <span className="text-[10px] text-slate-400">{count} recibo{count > 1 ? 's' : ''}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })() : null}
 
-        {/* Abonos Realizados Removed per user request */}
+          <DataTable data={filteredFacturas} columns={columns} itemsPerPage={10} />
 
-      </>
+          {/* Abonos Realizados Removed per user request */}
+
+        </>
       )}
 
       {activeTab === 'PorVerificar' && (
@@ -1450,76 +1474,76 @@ if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
                 <tbody className="divide-y divide-slate-100">
                   {pagosVerificar.map((pago: any) => {
                     const detalles = parseDetalles(pago.detalles);
-                    const fechaStr = pago.created_at ? new Date(pago.created_at).toLocaleDateString('es-VE', { day:'2-digit', month:'2-digit', year:'2-digit', hour:'2-digit', minute:'2-digit' }) : '--';
+                    const fechaStr = pago.created_at ? new Date(pago.created_at).toLocaleDateString('es-VE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '--';
                     const recibos: string[] = detalles.recibos || [];
                     const cuotas: any[] = detalles.cuotas || [];
                     const compNombre = detalles.comprobante_nombre || '';
                     const compUrl = detalles.comprobante_url || '';
                     const fechaTrans = detalles.fecha_transaccion || '';
-                    
+
                     return (
-                    <tr key={pago.id} className="hover:bg-orange-50/30 transition-colors">
-                      <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">
-                        <div>{fechaStr}</div>
-                        {fechaTrans && <div className="text-[10px] text-orange-500 font-medium">Transac: {fechaTrans}</div>}
-                      </td>
-                      <td className="px-4 py-3 font-mono font-bold text-slate-800">{pago.identidad}</td>
-                      <td className="px-4 py-3">
-                        <div className="font-medium text-slate-700">{pago.banco || '--'}</div>
-                        <span className="text-[10px] text-slate-400">{pago.tipo}</span>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-sm text-slate-600">{pago.referencia || '--'}</td>
-                      <td className="px-4 py-3">
-                        <span className="font-bold text-emerald-600 text-base">Bs. {parseFloat(pago.monto||'0').toLocaleString('es-VE',{minimumFractionDigits:2})}</span>
-                        {detalles.saldo_favor > 0 && (
-                          <div className="text-[10px] text-orange-600 font-semibold mt-0.5">+Saldo favor: {detalles.saldo_favor} Bs</div>
-                        )}
-                        {compNombre && (
-                          <div className="text-[10px] text-blue-500 mt-0.5">≡ƒôÄ {compNombre}</div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 max-w-[200px]">
-                        {recibos.length > 0 && (
-                          <div className="flex flex-wrap gap-1 mb-1">
-                            {recibos.slice(0,4).map((r: string, i: number) => (
-                              <span key={i} className="px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded text-[10px] font-mono">{r}</span>
-                            ))}
-                            {recibos.length > 4 && <span className="text-[10px] text-slate-400">+{recibos.length-4} m├ís</span>}
-                          </div>
-                        )}
-                        {cuotas.length > 0 && (
-                          <div className="text-[10px] text-orange-600 font-medium">{cuotas.length} cuota(s) de convenio</div>
-                        )}
-                        {recibos.length === 0 && cuotas.length === 0 && <span className="text-xs text-slate-400">ΓÇö</span>}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex justify-center gap-2 whitespace-nowrap">
-                          <button 
-                            onClick={() => procesarPago(pago, 'Aprobar')}
-                            className="bg-emerald-100 text-emerald-700 hover:bg-emerald-200 px-3 py-1.5 rounded flex items-center gap-1 text-xs font-bold transition-colors border border-emerald-200"
-                          >
-                            <CheckCircle size={13} /> Aprobar
-                          </button>
-                          <button 
-                            onClick={() => procesarPago(pago, 'Rechazar')}
-                            className="bg-red-100 text-red-700 hover:bg-red-200 px-3 py-1.5 rounded flex items-center gap-1 text-xs font-bold transition-colors border border-red-200"
-                          >
-                            <XCircle size={13} /> Rechazar
-                          </button>
-                          {compUrl && (
-                            <a 
-                              href={compUrl} 
-                              target="_blank" 
-                              rel="noopener noreferrer"
-                              className="bg-blue-100 text-blue-700 hover:bg-blue-200 px-3 py-1.5 rounded flex items-center gap-1 text-xs font-bold transition-colors border border-blue-200"
-                              title="Ver comprobante de transferencia"
-                            >
-                              ≡ƒô╖ Comprobante
-                            </a>
+                      <tr key={pago.id} className="hover:bg-orange-50/30 transition-colors">
+                        <td className="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">
+                          <div>{fechaStr}</div>
+                          {fechaTrans && <div className="text-[10px] text-orange-500 font-medium">Transac: {fechaTrans}</div>}
+                        </td>
+                        <td className="px-4 py-3 font-mono font-bold text-slate-800">{pago.identidad}</td>
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-slate-700">{pago.banco || '--'}</div>
+                          <span className="text-[10px] text-slate-400">{pago.tipo}</span>
+                        </td>
+                        <td className="px-4 py-3 font-mono text-sm text-slate-600">{pago.referencia || '--'}</td>
+                        <td className="px-4 py-3">
+                          <span className="font-bold text-emerald-600 text-base">Bs. {parseFloat(pago.monto || '0').toLocaleString('es-VE', { minimumFractionDigits: 2 })}</span>
+                          {detalles.saldo_favor > 0 && (
+                            <div className="text-[10px] text-orange-600 font-semibold mt-0.5">+Saldo favor: {detalles.saldo_favor} Bs</div>
                           )}
-                        </div>
-                      </td>
-                    </tr>
+                          {compNombre && (
+                            <div className="text-[10px] text-blue-500 mt-0.5">≡ƒôÄ {compNombre}</div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 max-w-[200px]">
+                          {recibos.length > 0 && (
+                            <div className="flex flex-wrap gap-1 mb-1">
+                              {recibos.slice(0, 4).map((r: string, i: number) => (
+                                <span key={i} className="px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded text-[10px] font-mono">{r}</span>
+                              ))}
+                              {recibos.length > 4 && <span className="text-[10px] text-slate-400">+{recibos.length - 4} m├ís</span>}
+                            </div>
+                          )}
+                          {cuotas.length > 0 && (
+                            <div className="text-[10px] text-orange-600 font-medium">{cuotas.length} cuota(s) de convenio</div>
+                          )}
+                          {recibos.length === 0 && cuotas.length === 0 && <span className="text-xs text-slate-400">ΓÇö</span>}
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex justify-center gap-2 whitespace-nowrap">
+                            <button
+                              onClick={() => procesarPago(pago, 'Aprobar')}
+                              className="bg-emerald-100 text-emerald-700 hover:bg-emerald-200 px-3 py-1.5 rounded flex items-center gap-1 text-xs font-bold transition-colors border border-emerald-200"
+                            >
+                              <CheckCircle size={13} /> Aprobar
+                            </button>
+                            <button
+                              onClick={() => procesarPago(pago, 'Rechazar')}
+                              className="bg-red-100 text-red-700 hover:bg-red-200 px-3 py-1.5 rounded flex items-center gap-1 text-xs font-bold transition-colors border border-red-200"
+                            >
+                              <XCircle size={13} /> Rechazar
+                            </button>
+                            {compUrl && (
+                              <a
+                                href={compUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="bg-blue-100 text-blue-700 hover:bg-blue-200 px-3 py-1.5 rounded flex items-center gap-1 text-xs font-bold transition-colors border border-blue-200"
+                                title="Ver comprobante de transferencia"
+                              >
+                                ≡ƒô╖ Comprobante
+                              </a>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
                     );
                   })}
                 </tbody>
@@ -1547,7 +1571,7 @@ if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
             <p className="p-8 text-center text-slate-400 text-sm">No hay pagos registrados.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left" style={{minWidth:'950px'}}>
+              <table className="w-full text-sm text-left" style={{ minWidth: '950px' }}>
                 <thead className="bg-indigo-50 text-indigo-700 font-medium text-[11px] uppercase">
                   <tr>
                     <th className="px-4 py-3">Fecha</th>
@@ -1569,98 +1593,96 @@ if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
                       if (filtroMesHistorial === 'TODOS') return true;
                       const det = parseDetalles(p.detalles);
                       const refs: string[] = det.recibos || [];
-                      const MESES_ABR = ['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'];
+                      const MESES_ABR = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
                       return refs.some(ref => {
                         const parts = ref.split('-');
                         if (parts.length >= 5) {
                           const mm = parseInt(parts[parts.length - 2]);
                           const yyyy = parts[parts.length - 1];
                           if (!isNaN(mm) && mm >= 1 && mm <= 12) {
-                            return `${MESES_ABR[mm-1]}-${yyyy}` === filtroMesHistorial;
+                            return `${MESES_ABR[mm - 1]}-${yyyy}` === filtroMesHistorial;
                           }
                         }
                         return false;
                       });
                     })
                     .map((pago: any, idx: number) => {
-                    const det = parseDetalles(pago.detalles);
-                    const esAbono = det.es_abono === true;
-                    const metodo = pago.tipo === 'Debito' ? 'Punto de Venta' : pago.tipo || '---';
-                    const cajeroNombre = det.origen || det.cajero || det.usuario || det.operador || pago.cajero || '—';
-                    // Meses pagados: extraer períodos de las referencias en detalles.recibos
-                    const MESES_ABR = ['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV','DIC'];
-                    const getMesAbr = (ref: string) => {
-                      // Formato referencia: CM-X-000000-MM-YYYY
-                      const parts = ref?.split('-') || [];
-                      if (parts.length >= 5) {
-                        const mm = parseInt(parts[parts.length - 2]);
-                        const yyyy = parts[parts.length - 1];
-                        if (!isNaN(mm) && mm >= 1 && mm <= 12) return `${MESES_ABR[mm-1]}-${yyyy}`;
-                      }
-                      return null;
-                    };
-                    const recibosRefs: string[] = det.recibos || [];
-                    const mesesPagados = recibosRefs.map(getMesAbr).filter(Boolean) as string[];
-                    return (
-                      <tr key={idx} className={`border-b border-slate-100 last:border-0 hover:bg-indigo-50/30 ${esAbono ? 'bg-amber-50/30' : ''}`}>
-                        <td className="px-4 py-3 text-slate-500 text-xs">{pago.created_at ? new Date(pago.created_at).toLocaleDateString('es-VE') : '---'}</td>
-                        <td className="px-4 py-3 font-medium text-slate-700">{pago.identidad}</td>
-                        <td className="px-4 py-3 font-bold text-slate-800">Bs. {Number(pago.monto || 0).toLocaleString('es-VE', {minimumFractionDigits:2, maximumFractionDigits:2})}</td>
-                        <td className="px-4 py-3">
-                          <span className={`px-2 py-1 rounded text-[11px] font-semibold ${
-                            metodo === 'Punto de Venta' ? 'bg-blue-100 text-blue-700' :
-                            metodo === 'Transferencia' ? 'bg-purple-100 text-purple-700' :
-                            'bg-slate-100 text-slate-600'
-                          }`}>{metodo}</span>
-                        </td>
-                        <td className="px-4 py-3">
-                          {esAbono ? (
-                            <span className="px-2 py-1 rounded text-[11px] font-bold bg-amber-100 text-amber-700">ABONO PARCIAL</span>
-                          ) : (
-                            <span className="px-2 py-1 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-700">PAGO COMPLETO</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded text-[11px] font-semibold">{cajeroNombre}</span>
-                        </td>
-                        <td className="px-4 py-3">
-                          {mesesPagados.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {mesesPagados.map((m, i) => (
-                                <span key={i} className="px-1.5 py-0.5 bg-emerald-50 text-emerald-700 rounded text-[10px] font-mono font-semibold">{m}</span>
-                              ))}
-                            </div>
-                          ) : <span className="text-slate-400 text-xs">—</span>}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className={`px-2 py-1 rounded text-[11px] font-bold ${
-                            pago.estado === 'Aprobado' ? 'bg-emerald-100 text-emerald-800' :
-                            pago.estado === 'Con Diferencia' ? 'bg-amber-100 text-amber-800' :
-                            pago.estado === 'Por Verificar' ? 'bg-yellow-100 text-yellow-800' :
-                            'bg-red-100 text-red-800'
-                          }`}>{pago.estado}</span>
-                        </td>
-                        <td className="px-4 py-3 text-slate-500 text-xs font-mono">{pago.referencia || '---'}</td>
-                        <td className="px-4 py-3 text-center">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const isConv = det.convenio_numero || det.decreto || (det.concepto && det.concepto.toLowerCase().includes('convenio')) || (det.cuotas && det.cuotas.length > 0);
-                              if (mesesPagados.length > 1 && !isConv) {
-                                setModalSeleccionRecibo({ pago, meses: mesesPagados, refs: recibosRefs });
-                              } else {
-                                generarReciboDesdePago(pago, 'consolidado');
-                              }
-                            }}
-                            className="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 rounded text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1 mx-auto"
-                            title="Ver o imprimir recibo oficial"
-                          >
-                            <Printer size={12} /> Recibo
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                      const det = parseDetalles(pago.detalles);
+                      const esAbono = det.es_abono === true;
+                      const metodo = pago.tipo === 'Debito' ? 'Punto de Venta' : pago.tipo || '---';
+                      const cajeroNombre = det.origen || det.cajero || det.usuario || det.operador || pago.cajero || '—';
+                      // Meses pagados: extraer períodos de las referencias en detalles.recibos
+                      const MESES_ABR = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+                      const getMesAbr = (ref: string) => {
+                        // Formato referencia: CM-X-000000-MM-YYYY
+                        const parts = ref?.split('-') || [];
+                        if (parts.length >= 5) {
+                          const mm = parseInt(parts[parts.length - 2]);
+                          const yyyy = parts[parts.length - 1];
+                          if (!isNaN(mm) && mm >= 1 && mm <= 12) return `${MESES_ABR[mm - 1]}-${yyyy}`;
+                        }
+                        return null;
+                      };
+                      const recibosRefs: string[] = det.recibos || [];
+                      const mesesPagados = recibosRefs.map(getMesAbr).filter(Boolean) as string[];
+                      return (
+                        <tr key={idx} className={`border-b border-slate-100 last:border-0 hover:bg-indigo-50/30 ${esAbono ? 'bg-amber-50/30' : ''}`}>
+                          <td className="px-4 py-3 text-slate-500 text-xs">{pago.created_at ? new Date(pago.created_at).toLocaleDateString('es-VE') : '---'}</td>
+                          <td className="px-4 py-3 font-medium text-slate-700">{pago.identidad}</td>
+                          <td className="px-4 py-3 font-bold text-slate-800">Bs. {Number(pago.monto || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                          <td className="px-4 py-3">
+                            <span className={`px-2 py-1 rounded text-[11px] font-semibold ${metodo === 'Punto de Venta' ? 'bg-blue-100 text-blue-700' :
+                                metodo === 'Transferencia' ? 'bg-purple-100 text-purple-700' :
+                                  'bg-slate-100 text-slate-600'
+                              }`}>{metodo}</span>
+                          </td>
+                          <td className="px-4 py-3">
+                            {esAbono ? (
+                              <span className="px-2 py-1 rounded text-[11px] font-bold bg-amber-100 text-amber-700">ABONO PARCIAL</span>
+                            ) : (
+                              <span className="px-2 py-1 rounded text-[11px] font-semibold bg-emerald-100 text-emerald-700">PAGO COMPLETO</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded text-[11px] font-semibold">{cajeroNombre}</span>
+                          </td>
+                          <td className="px-4 py-3">
+                            {mesesPagados.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {mesesPagados.map((m, i) => (
+                                  <span key={i} className="px-1.5 py-0.5 bg-emerald-50 text-emerald-700 rounded text-[10px] font-mono font-semibold">{m}</span>
+                                ))}
+                              </div>
+                            ) : <span className="text-slate-400 text-xs">—</span>}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className={`px-2 py-1 rounded text-[11px] font-bold ${pago.estado === 'Aprobado' ? 'bg-emerald-100 text-emerald-800' :
+                                pago.estado === 'Con Diferencia' ? 'bg-amber-100 text-amber-800' :
+                                  pago.estado === 'Por Verificar' ? 'bg-yellow-100 text-yellow-800' :
+                                    'bg-red-100 text-red-800'
+                              }`}>{pago.estado}</span>
+                          </td>
+                          <td className="px-4 py-3 text-slate-500 text-xs font-mono">{pago.referencia || '---'}</td>
+                          <td className="px-4 py-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const isConv = det.convenio_numero || det.decreto || (det.concepto && det.concepto.toLowerCase().includes('convenio')) || (det.cuotas && det.cuotas.length > 0);
+                                if (mesesPagados.length > 1 && !isConv) {
+                                  setModalSeleccionRecibo({ pago, meses: mesesPagados, refs: recibosRefs });
+                                } else {
+                                  generarReciboDesdePago(pago, 'consolidado');
+                                }
+                              }}
+                              className="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 rounded text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1 mx-auto"
+                              title="Ver o imprimir recibo oficial"
+                            >
+                              <Printer size={12} /> Recibo
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                 </tbody>
               </table>
             </div>
@@ -1685,7 +1707,7 @@ if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
 
             <div className="py-4 space-y-3">
               <p className="text-xs text-slate-600">
-                Este pago ampara <strong>{modalSeleccionRecibo.meses.length} meses</strong> ({modalSeleccionRecibo.meses.join(', ')}). 
+                Este pago ampara <strong>{modalSeleccionRecibo.meses.length} meses</strong> ({modalSeleccionRecibo.meses.join(', ')}).
                 Seleccione cómo desea emitir el comprobante oficial:
               </p>
 
@@ -1738,13 +1760,13 @@ if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
             <div className="flex items-center justify-between p-4 border-b border-slate-200 bg-slate-50 rounded-t-lg print:hidden">
               <h3 className="font-semibold text-slate-800">Vista Previa del Recibo</h3>
               <div className="flex items-center gap-2">
-                <button 
+                <button
                   onClick={() => window.print()}
                   className="bg-slate-800 text-white hover:bg-slate-700 px-4 py-2 rounded text-sm font-medium transition-colors flex items-center gap-2"
                 >
                   <Printer size={16} /> Imprimir
                 </button>
-                <button 
+                <button
                   onClick={() => setSelectedRecibo(null)}
                   className="text-slate-400 hover:text-slate-600 p-2"
                 >
@@ -1752,12 +1774,13 @@ if (p.estado === 'Rechazado' || p.estado === 'Eliminado') return false;
                 </button>
               </div>
             </div>
-            
+
             {/* Contenedor imprimible */}
             <div className="p-6 overflow-y-auto print:p-0 print:overflow-visible" style={{ maxHeight: 'calc(100vh - 140px)' }}>
-              
+
               <div id="recibo-print-area">
-                <style dangerouslySetInnerHTML={{__html: `
+                <style dangerouslySetInnerHTML={{
+                  __html: `
                   @media print {
                     body * { visibility: hidden !important; }
                     .recibo-print-area, .recibo-print-area * { visibility: visible !important; }
