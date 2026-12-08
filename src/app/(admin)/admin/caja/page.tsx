@@ -648,7 +648,24 @@ export default function CajaPage() {
 
       const pendingCuotas: any[] = [];
       allConvenios.forEach((conv: any) => {
-        const isContado = conv.frecuencia === 'Única' || conv.cuotas === '1' || conv.cuotas === 1;
+        // Leer metadata del decreto/convenio ANTES de decidir si es de contado o fraccionado
+        let convMeta: any = null;
+        let cuotaInicialPactada = 0;
+        if (conv.documento_url && conv.documento_url.startsWith('meta:')) {
+          try {
+            convMeta = JSON.parse(conv.documento_url.slice(5));
+            if (convMeta?.pago_inicial) cuotaInicialPactada = parseFloat(convMeta.pago_inicial) || 0;
+          } catch(e){}
+        }
+        const isFraccionadoMeta =
+          convMeta?.tipo_pago === 'fraccionado' ||
+          (cuotaInicialPactada > 0 && conv.frecuencia !== 'Única');
+        const isContado =
+          !isFraccionadoMeta &&
+          (conv.frecuencia === 'Única' ||
+            convMeta?.tipo_pago === 'contado' ||
+            conv.cuotas === '1' ||
+            conv.cuotas === 1);
         const totalBs = parseFloat(String(conv.monto_total || '0').replace(/[^\d.]/g, '')) || 0;
         const nCuotas = isContado ? 1 : (conv.cuotas === 'N/A' || !conv.cuotas ? 1 : (parseInt(String(conv.cuotas)) || 1));
         const startDate = new Date(conv.inicio || conv.created_at || new Date());
@@ -670,15 +687,6 @@ export default function CajaPage() {
             supabase.from('convenios').update({ estado: 'Solvente' }).eq('id', conv.id).then(() => {});
           }
           return;
-        }
-
-        // 1. Obtener la cuota inicial pactada (desde metadata en documento_url)
-        let cuotaInicialPactada = 0;
-        if (conv.documento_url && conv.documento_url.startsWith('meta:')) {
-          try {
-            const meta = JSON.parse(conv.documento_url.slice(5));
-            if (meta.pago_inicial) cuotaInicialPactada = parseFloat(meta.pago_inicial) || 0;
-          } catch(e){}
         }
 
         // Buscar si hubo pago inicial ya efectivamente cobrado/reportado
