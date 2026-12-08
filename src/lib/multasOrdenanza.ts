@@ -267,165 +267,249 @@ export function generarBoletaMultaPDF(multa: {
   mesesDeudaTotal?: number;
   mesesPendientesLista?: string[];
   deudaCapitalBs?: number;
+  tasaActivaBcvAnual?: number;
+  diasMoraMax?: number;
 }) {
   const doc = new jsPDF({ unit: 'mm', format: 'letter' });
   const pw = doc.internal.pageSize.getWidth();
   const ph = doc.internal.pageSize.getHeight();
-  const mx = 16;
+  const mx = 15;
   const cw = pw - mx * 2;
 
-  // Cabecera institucional
-  doc.setFillColor(127, 29, 29); // Rojo institucional
-  doc.rect(0, 0, pw, 30, 'F');
+  const fmt = (n: number) =>
+    `Bs. ${n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+  // ── CABECERA INSTITUCIONAL ──
+  doc.setFillColor(127, 29, 29);
+  doc.rect(0, 0, pw, 28, 'F');
   try {
-    doc.addImage(logos.isma, 'PNG', mx, 4.5, 34, 21);
+    doc.addImage(logos.isma, 'PNG', mx, 3.8, 32, 20);
   } catch {}
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14.5);
-  doc.text('BOLETA OFICIAL DE DEUDA', pw - mx, 12.5, { align: 'right' });
+  doc.text('BOLETA OFICIAL DE DEUDA', pw - mx, 11.5, { align: 'right' });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.text(`Acta N° ${multa.referencia}   |   Fecha: ${multa.fecha}`, pw - mx, 19.5, { align: 'right' });
-  doc.setFontSize(7.8);
-  doc.text('Instituto Municipal del Ambiente (ISMA) — Alcaldía del Municipio José Laurencio Silva', pw - mx, 25.5, { align: 'right' });
+  doc.setFontSize(9.2);
+  doc.text(`Acta N° ${multa.referencia}   |   Fecha de Emisión: ${multa.fecha}`, pw - mx, 18, { align: 'right' });
+  doc.setFontSize(7.6);
+  doc.text('Instituto Municipal del Ambiente (ISMA) — Alcaldía del Municipio José Laurencio Silva', pw - mx, 23.8, { align: 'right' });
 
-  let y = 38;
+  let y = 34;
 
-  // Datos del Contribuyente
+  // ── DATOS DEL CONTRIBUYENTE ──
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(203, 213, 225);
-  doc.roundedRect(mx, y, cw, 30, 2.5, 2.5, 'FD');
+  doc.roundedRect(mx, y, cw, 27, 2.2, 2.2, 'FD');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(127, 29, 29);
-  doc.text('DATOS DEL CONTRIBUYENTE', mx + 4, y + 6.5);
-
   doc.setFontSize(9);
-  doc.setTextColor(30, 41, 59);
-  doc.text(`Contribuyente: ${multa.contribuyente}`, mx + 4, y + 13);
+  doc.setTextColor(127, 29, 29);
+  doc.text('DATOS DEL CONTRIBUYENTE', mx + 4, y + 6);
+
+  doc.setFontSize(8.8);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`Contribuyente: ${multa.contribuyente}`, mx + 4, y + 11.8);
   doc.setFont('helvetica', 'normal');
-  doc.text(`RIF / C.I.: ${multa.identidad}   |   Cuenta Contrato: ${multa.meta.cod_cont || 'N/A'}   |   Categoría: ${multa.meta.categoria}`, mx + 4, y + 19);
-  const dirLines = doc.splitTextToSize(`Dirección: ${multa.meta.direccion || 'Municipio José Laurencio Silva, Estado Falcón'}`, cw - 8).slice(0, 2);
-  doc.text(dirLines, mx + 4, y + 24.5);
+  doc.setFontSize(8.4);
+  doc.text(
+    `RIF / C.I.: ${multa.identidad}   |   Cuenta Contrato: ${multa.meta.cod_cont || 'N/A'}   |   Categoría: ${multa.meta.categoria}`,
+    mx + 4,
+    y + 17.2
+  );
+  const dirLines = doc
+    .splitTextToSize(`Dirección: ${multa.meta.direccion || 'Municipio José Laurencio Silva, Estado Falcón'}`, cw - 8)
+    .slice(0, 2);
+  doc.text(dirLines, mx + 4, y + 22.2);
 
-  y += 38;
+  y += 32;
 
-  // Liquidación completa: Meses Completos de Aseo + Multa + Intereses
-  const fmt = (n: number) =>
-    `Bs. ${n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-  const multaBaseBs = multa.meta.monto_mmv > 0 && multa.tasaActual > 0
-    ? multa.meta.monto_mmv * multa.tasaActual
-    : Math.max(0, multa.monto - (multa.meta.intereses_bs || 0));
+  // ── CÁLCULOS EXACTOS ──
+  const multaBaseBs =
+    multa.meta.monto_mmv > 0 && multa.tasaActual > 0
+      ? multa.meta.monto_mmv * multa.tasaActual
+      : Math.max(0, multa.monto - (multa.meta.intereses_bs || 0));
   const interesesBs = multa.meta.intereses_bs || 0;
-  const totalMultaYIntBs = multaBaseBs + interesesBs;
   const deudaCapBs = Math.max(0, multa.deudaCapitalBs || 0);
-  const totalGeneralBs = deudaCapBs + totalMultaYIntBs;
+  const totalGeneralBs = deudaCapBs + multaBaseBs + interesesBs;
+
   const mesesLista = multa.mesesPendientesLista || [];
   const mesesDeuda = multa.mesesDeudaTotal ?? (mesesLista.length || multa.meta.meses_mora || 0);
   const mesesMulta = multa.meta.meses_mora || (multa.meta.codigo_infraccion === 'ART14_MORA' ? 1 : 0);
+  const tasaAnual = multa.tasaActivaBcvAnual ?? 59.5;
+  const mmvUnitario = mesesMulta > 0 && multa.meta.codigo_infraccion === 'ART14_MORA'
+    ? multa.meta.monto_mmv / mesesMulta
+    : multa.meta.monto_mmv;
 
-  const mesesTexto =
-    mesesLista.length > 0
-      ? mesesLista.join(', ')
-      : `${mesesDeuda} mes(es) pendientes`;
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(15, 23, 42);
-  doc.text('DETALLE DE DEUDA, MESES COMPLETOS Y MULTA', mx, y);
-  y += 2;
-  doc.setDrawColor(127, 29, 29);
-  doc.setLineWidth(0.4);
-  doc.line(mx, y, mx + cw, y);
-  y += 7;
-
-  const rows: { k: string; v: string; highlight?: boolean; multiline?: boolean }[] = [
-    { k: 'Cantidad de Meses que Debe:', v: `${mesesDeuda} mes(es) completos pendientes de Aseo Urbano` },
-    { k: 'Meses Completos a Pagar:', v: mesesTexto, multiline: true },
-    { k: 'Deuda por Meses Completos:', v: fmt(deudaCapBs) },
-    { k: 'Meses Aplicados por Multa:', v: mesesMulta > 0 ? `${mesesMulta} mes(es) vencidos (>30 días)` : 'Sanción fija / operativa' },
-    { k: 'Fundamento Legal / Artículo:', v: `${multa.meta.articulo} — ${multa.meta.titulo_infraccion}${multa.meta.reincidencia ? ' (REINCIDENCIA)' : ''}` },
-    { k: 'Multa Aplicada:', v: `${multa.meta.monto_mmv.toFixed(2)} TCMV-BCV  (${fmt(multaBaseBs)})` },
-    { k: 'Tasa TCMV-BCV Vigente:', v: fmt(multa.tasaActual) },
-    ...(interesesBs > 0
-      ? [
-          { k: 'Intereses Moratorios (Art. 84–86):', v: fmt(interesesBs) },
-          { k: 'Subtotal Multa + Intereses:', v: fmt(totalMultaYIntBs) },
-        ]
-      : []),
-    {
-      k: 'DEUDA TOTAL A PAGAR:',
-      v: `${fmt(totalGeneralBs)}  (${interesesBs > 0 ? 'Meses + Multa + Intereses' : 'Meses + Multa'})`,
-      highlight: true,
-    },
-    ...(multa.meta.cuotas_fraccion && multa.meta.cuotas_fraccion > 1
-      ? [{ k: 'Fraccionamiento Autorizado:', v: `${multa.meta.cuotas_fraccion} cuotas (máx. 3 cuotas según Ordenanza)` }]
-      : []),
-    { k: 'Fiscal / Emisor:', v: multa.meta.fiscal || 'Fiscalización ISMA / Global Green' },
-    { k: 'Estado Actual:', v: multa.estado.toUpperCase() },
-  ];
-
-  rows.forEach(({ k, v, highlight, multiline }, idx) => {
-    doc.setFontSize(highlight ? 9.2 : 8.5);
-    const valLines = doc.splitTextToSize(v, cw - 72).slice(0, multiline ? 4 : 1);
-    const rowH = highlight ? 9.5 : Math.max(7.2, valLines.length * 4.2 + 3.2);
-
-    if (highlight) {
-      doc.setFillColor(254, 226, 226);
-      doc.rect(mx, y - 4.3, cw, rowH, 'F');
-    } else if (idx % 2 === 0) {
-      doc.setFillColor(248, 250, 252);
-      doc.rect(mx, y - 4, cw, rowH, 'F');
-    }
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(highlight ? 127 : 71, highlight ? 29 : 85, highlight ? 29 : 105);
-    doc.text(k, mx + 3, y + 0.8);
-    doc.setFont('helvetica', highlight || k.includes('Deuda por Meses') || k.includes('Multa Aplicada') ? 'bold' : 'normal');
-    doc.setTextColor(highlight ? 153 : 15, highlight ? 27 : 23, highlight ? 27 : 42);
-    doc.text(valLines, mx + 68, y + 0.8);
-    y += rowH;
-  });
-
-  if (multa.meta.observaciones) {
-    y += 4;
+  const drawSectionHeader = (title: string, color: [number, number, number]) => {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
-    doc.setTextColor(51, 65, 85);
-    doc.text('Observaciones del Fiscal:', mx, y);
-    y += 4.5;
-    doc.setFont('helvetica', 'normal');
-    const obsLines = doc.splitTextToSize(multa.meta.observaciones, cw);
-    doc.text(obsLines, mx, y);
-    y += obsLines.length * 4.5 + 4;
+    doc.setTextColor(color[0], color[1], color[2]);
+    doc.text(title, mx, y);
+    y += 1.6;
+    doc.setDrawColor(color[0], color[1], color[2]);
+    doc.setLineWidth(0.35);
+    doc.line(mx, y, mx + cw, y);
+    y += 5;
+  };
+
+  const drawKeyValRows = (items: { k: string; v: string; boldVal?: boolean; multiline?: boolean }[]) => {
+    items.forEach(({ k, v, boldVal, multiline }, idx) => {
+      doc.setFontSize(8.2);
+      const vLines = doc.splitTextToSize(v, cw - 68).slice(0, multiline ? 3 : 1);
+      const rH = Math.max(6.2, vLines.length * 3.8 + 2.6);
+      if (idx % 2 === 0) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(mx, y - 3.6, cw, rH, 'F');
+      }
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(71, 85, 105);
+      doc.text(k, mx + 2.5, y + 0.5);
+      doc.setFont('helvetica', boldVal ? 'bold' : 'normal');
+      doc.setTextColor(15, 23, 42);
+      doc.text(vLines, mx + 64, y + 0.5);
+      y += rH;
+    });
+    y += 3.5;
+  };
+
+  // ── SECCIÓN 1: DEUDA POR MESES COMPLETOS DE ASEO URBANO ──
+  drawSectionHeader('1. DEUDA POR SERVICIO DE ASEO URBANO (MESES COMPLETOS)', [15, 76, 58]);
+  drawKeyValRows([
+    { k: 'Cantidad de Meses que Debe:', v: `${mesesDeuda} mes(es) completos pendientes de Aseo Urbano`, boldVal: true },
+    {
+      k: 'Meses Completos a Pagar:',
+      v: mesesLista.length > 0 ? mesesLista.join(', ') : `${mesesDeuda} mes(es) pendientes`,
+      multiline: true,
+    },
+    { k: 'Tasa TCMV-BCV Vigente:', v: `${fmt(multa.tasaActual)} por TCMV-BCV` },
+    { k: 'Subtotal Deuda Aseo (Capital):', v: fmt(deudaCapBs), boldVal: true },
+  ]);
+
+  // ── SECCIÓN 2: MULTA ADMINISTRATIVA (ORDENANZA MUNICIPAL) ──
+  drawSectionHeader('2. MULTA ADMINISTRATIVA (ORDENANZA DEL MUNICIPIO SILVA)', [153, 27, 27]);
+  drawKeyValRows([
+    {
+      k: 'Fundamento Legal / Artículo:',
+      v: `${multa.meta.articulo} — ${multa.meta.titulo_infraccion}${multa.meta.reincidencia ? ' (REINCIDENCIA)' : ''}`,
+      multiline: true,
+    },
+    {
+      k: 'Meses Aplicados por Multa:',
+      v:
+        mesesMulta > 0
+          ? `${mesesMulta} mes(es) vencidos (>30 días) × ${mmvUnitario.toFixed(0)} TCMV-BCV/mes (${multa.meta.categoria})`
+          : `Sanción fija por infracción (${multa.meta.categoria})`,
+    },
+    {
+      k: 'Cálculo de la Multa:',
+      v: `${multa.meta.monto_mmv.toFixed(2)} TCMV-BCV × ${fmt(multa.tasaActual)}`,
+    },
+    { k: 'Subtotal Multa Administrativa:', v: fmt(multaBaseBs), boldVal: true },
+  ]);
+
+  // ── SECCIÓN 3: INTERESES MORATORIOS (ART. 84, 85 Y 86) ──
+  if (interesesBs > 0) {
+    drawSectionHeader('3. INTERESES MORATORIOS POR RETARDO DE PAGO (ART. 84, 85 Y 86)', [180, 83, 9]);
+    drawKeyValRows([
+      {
+        k: 'Tipo de Interés Aplicado:',
+        v: 'Intereses moratorios por retardo mayor a treinta (30) días continuos (Art. 84, 85 y 86 de la Ordenanza)',
+        multiline: true,
+      },
+      {
+        k: 'Tasa y Base de Cálculo:',
+        v: `Tasa activa promedio de los 6 bancos principales publicada por el BCV (${tasaAnual.toFixed(1)}% anual) aplicada diariamente sobre el capital vencido >30 días${multa.diasMoraMax ? ` (hasta ${multa.diasMoraMax} días de mora)` : ''}`,
+        multiline: true,
+      },
+      { k: 'Subtotal Intereses Moratorios:', v: fmt(interesesBs), boldVal: true },
+    ]);
   }
 
-  // Aviso legal del debido proceso
-  y += 5;
+  // ── CUADRO RESUMEN FINAL: LIQUIDACIÓN TOTAL A PAGAR ──
+  const boxLines = interesesBs > 0 ? 4 : 3;
+  const sumH = 12 + boxLines * 5.6;
   doc.setFillColor(254, 242, 242);
-  doc.setDrawColor(252, 165, 165);
-  const aviso =
-    'BASE LEGAL: Conforme a los Artículos 14, 84, 86 y 87 de la Ordenanza vigente, el contribuyente dispone de treinta (30) días continuos para cancelar lo adeudado o solicitar fraccionamiento (hasta en 3 cuotas). El incumplimiento persistente faculta al ISMA a aplicar medida cautelar de cierre temporal hasta por tres (3) días y remitir expediente a la Dirección de Hacienda Municipal para evaluación de suspensión/revocación de la Licencia de Actividades Económicas.';
-  const avLines = doc.splitTextToSize(aviso, cw - 8);
-  const avH = avLines.length * 4.4 + 6;
-  doc.roundedRect(mx, y, cw, avH, 2, 2, 'FD');
+  doc.setDrawColor(185, 28, 28);
+  doc.setLineWidth(0.45);
+  doc.roundedRect(mx, y, cw, sumH, 2.2, 2.2, 'FD');
+
+  let sy = y + 6;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.8);
+  doc.setTextColor(127, 29, 29);
+  doc.text('RESUMEN DE LIQUIDACIÓN TOTAL', mx + 4, sy);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.8);
-  doc.setTextColor(127, 29, 29);
-  doc.text(avLines, mx + 4, y + 5.2);
+  doc.setTextColor(100, 116, 139);
+  doc.text(`Estado: ${multa.estado.toUpperCase()}  |  Fiscal: ${multa.meta.fiscal || 'ISMA / Global Green'}`, mx + cw - 4, sy, { align: 'right' });
+  sy += 5.5;
 
-  // Firma
-  const sigY = ph - 28;
+  const summaryRows: [string, string][] = [
+    [`1. Deuda por Meses Completos de Aseo Urbano (${mesesDeuda} mes/es):`, fmt(deudaCapBs)],
+    [`2. Multa Administrativa (${multa.meta.articulo} — ${multa.meta.monto_mmv.toFixed(0)} TCMV-BCV):`, fmt(multaBaseBs)],
+    ...(interesesBs > 0
+      ? [[`3. Intereses Moratorios (Art. 84–86 — Tasa BCV ${tasaAnual.toFixed(1)}% anual):`, fmt(interesesBs)] as [string, string]]
+      : []),
+  ];
+
+  doc.setFontSize(8.4);
+  summaryRows.forEach(([lbl, val]) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(30, 41, 59);
+    doc.text(lbl, mx + 4, sy);
+    doc.setFont('helvetica', 'bold');
+    doc.text(val, mx + cw - 4, sy, { align: 'right' });
+    sy += 5.2;
+  });
+
+  doc.setDrawColor(220, 38, 38);
+  doc.setLineWidth(0.3);
+  doc.line(mx + 4, sy - 2, mx + cw - 4, sy - 2);
+  sy += 3.2;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.2);
+  doc.setTextColor(153, 27, 27);
+  doc.text('DEUDA TOTAL GENERAL A PAGAR (Recalculable al día de pago):', mx + 4, sy);
+  doc.text(fmt(totalGeneralBs), mx + cw - 4, sy, { align: 'right' });
+
+  y += sumH + 4.5;
+
+  if (multa.meta.observaciones) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(51, 65, 85);
+    doc.text('Observaciones:', mx, y);
+    doc.setFont('helvetica', 'normal');
+    const obsL = doc.splitTextToSize(multa.meta.observaciones, cw - 26).slice(0, 2);
+    doc.text(obsL, mx + 25, y);
+    y += obsL.length * 4 + 3;
+  }
+
+  // Aviso legal compacto
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  const aviso =
+    'BASE LEGAL: Conforme a los Artículos 14, 84, 85, 86 y 87 de la Ordenanza vigente, el contribuyente dispone de treinta (30) días continuos para cancelar lo adeudado o solicitar fraccionamiento de la multa (hasta en 3 cuotas). El incumplimiento persistente faculta al ISMA a aplicar medida cautelar de cierre temporal hasta por tres (3) días y remitir expediente a la Dirección de Hacienda Municipal para evaluación de suspensión/revocación de la Licencia de Actividades Económicas.';
+  const avLines = doc.splitTextToSize(aviso, cw - 8);
+  const avH = avLines.length * 3.9 + 5;
+  doc.roundedRect(mx, y, cw, avH, 2, 2, 'FD');
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.4);
+  doc.setTextColor(71, 85, 105);
+  doc.text(avLines, mx + 4, y + 4.5);
+
+  // Firmas al pie
+  const sigY = ph - 22;
   doc.setDrawColor(148, 163, 184);
   doc.line(mx + 12, sigY, mx + 76, sigY);
   doc.line(pw - mx - 76, sigY, pw - mx - 12, sigY);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.2);
   doc.setTextColor(51, 65, 85);
-  doc.text('Coordinación Global Green / ISMA', mx + 44, sigY + 5, { align: 'center' });
-  doc.text('Firma / Recibido Contribuyente', pw - mx - 44, sigY + 5, { align: 'center' });
+  doc.text('Coordinación Global Green / ISMA', mx + 44, sigY + 4.5, { align: 'center' });
+  doc.text('Firma / Recibido Contribuyente', pw - mx - 44, sigY + 4.5, { align: 'center' });
 
   doc.save(`Boleta_Oficial_Deuda_${multa.referencia}.pdf`);
 }

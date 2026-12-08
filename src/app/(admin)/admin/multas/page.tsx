@@ -873,6 +873,17 @@ export default function MultasSancionesPage() {
                                   return sum + mFac;
                                 }, 0);
 
+                                const hoyMs = Date.now();
+                                let diasMoraMax = 0;
+                                facsContrib.forEach((f) => {
+                                  const em = String(f.emision || '').slice(0, 10);
+                                  const dt = em ? new Date(em + 'T12:00:00') : null;
+                                  if (dt && !isNaN(dt.getTime())) {
+                                    const d = Math.floor((hoyMs - dt.getTime()) / 86400000) - params.diasGraciaMora;
+                                    if (d > diasMoraMax) diasMoraMax = d;
+                                  }
+                                });
+
                                 generarBoletaMultaPDF({
                                   referencia: m.referencia,
                                   fecha: m.fecha,
@@ -885,6 +896,8 @@ export default function MultasSancionesPage() {
                                   mesesDeudaTotal: facsContrib.length,
                                   mesesPendientesLista,
                                   deudaCapitalBs,
+                                  tasaActivaBcvAnual: params.tasaActivaBcvAnual,
+                                  diasMoraMax: diasMoraMax > 0 ? diasMoraMax : undefined,
                                 });
                               }}
                               className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] inline-flex items-center gap-1"
