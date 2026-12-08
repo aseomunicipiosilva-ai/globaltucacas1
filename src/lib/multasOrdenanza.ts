@@ -265,6 +265,7 @@ export function generarBoletaMultaPDF(multa: {
   meta: MultaMetadata;
   tasaActual: number;
   mesesDeudaTotal?: number;
+  mesesPendientesLista?: string[];
   deudaCapitalBs?: number;
 }) {
   const doc = new jsPDF({ unit: 'mm', format: 'letter' });
@@ -311,7 +312,7 @@ export function generarBoletaMultaPDF(multa: {
 
   y += 38;
 
-  // Liquidación completa: Deuda de Aseo + Multa + Intereses
+  // Liquidación completa: Meses Completos de Aseo + Multa + Intereses
   const fmt = (n: number) =>
     `Bs. ${n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -322,31 +323,38 @@ export function generarBoletaMultaPDF(multa: {
   const totalMultaYIntBs = multaBaseBs + interesesBs;
   const deudaCapBs = Math.max(0, multa.deudaCapitalBs || 0);
   const totalGeneralBs = deudaCapBs + totalMultaYIntBs;
-  const mesesDeuda = multa.mesesDeudaTotal ?? (multa.meta.meses_mora || 0);
+  const mesesLista = multa.mesesPendientesLista || [];
+  const mesesDeuda = multa.mesesDeudaTotal ?? (mesesLista.length || multa.meta.meses_mora || 0);
   const mesesMulta = multa.meta.meses_mora || (multa.meta.codigo_infraccion === 'ART14_MORA' ? 1 : 0);
+
+  const mesesTexto =
+    mesesLista.length > 0
+      ? mesesLista.join(', ')
+      : `${mesesDeuda} mes(es) pendientes`;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(15, 23, 42);
-  doc.text('DETALLE DE DEUDA, MULTA Y LIQUIDACIÓN', mx, y);
+  doc.text('DETALLE DE DEUDA, MESES COMPLETOS Y MULTA', mx, y);
   y += 2;
   doc.setDrawColor(127, 29, 29);
   doc.setLineWidth(0.4);
   doc.line(mx, y, mx + cw, y);
   y += 7;
 
-  const rows: { k: string; v: string; highlight?: boolean }[] = [
-    { k: 'Cantidad de Meses que Debe:', v: `${mesesDeuda} mes(es) pendientes de Aseo Urbano` },
-    { k: 'Deuda de Aseo Urbano (Capital):', v: fmt(deudaCapBs), highlight: false },
+  const rows: { k: string; v: string; highlight?: boolean; multiline?: boolean }[] = [
+    { k: 'Cantidad de Meses que Debe:', v: `${mesesDeuda} mes(es) completos pendientes de Aseo Urbano` },
+    { k: 'Meses Completos a Pagar:', v: mesesTexto, multiline: true },
+    { k: 'Deuda por Meses Completos:', v: fmt(deudaCapBs) },
     { k: 'Meses Aplicados por Multa:', v: mesesMulta > 0 ? `${mesesMulta} mes(es) vencidos (>30 días)` : 'Sanción fija / operativa' },
     { k: 'Fundamento Legal / Artículo:', v: `${multa.meta.articulo} — ${multa.meta.titulo_infraccion}${multa.meta.reincidencia ? ' (REINCIDENCIA)' : ''}` },
     { k: 'Multa Aplicada:', v: `${multa.meta.monto_mmv.toFixed(2)} TCMV-BCV  (${fmt(multaBaseBs)})` },
-    { k: 'Tasa TCMV-BCV Referencial:', v: fmt(multa.tasaActual) },
+    { k: 'Tasa TCMV-BCV Vigente:', v: fmt(multa.tasaActual) },
     ...(interesesBs > 0
       ? [{ k: 'Intereses Moratorios (Art. 84–86):', v: fmt(interesesBs) }]
       : []),
     { k: 'Subtotal Multa + Intereses:', v: fmt(totalMultaYIntBs) },
-    { k: 'TOTAL GENERAL A PAGAR:', v: `${fmt(totalGeneralBs)}  (Recalculable al día de pago)`, highlight: true },
+    { k: 'DEUDA TOTAL A PAGAR:', v: `${fmt(totalGeneralBs)}  (Meses + Multa + Intereses)`, highlight: true },
     ...(multa.meta.cuotas_fraccion && multa.meta.cuotas_fraccion > 1
       ? [{ k: 'Fraccionamiento Autorizado:', v: `${multa.meta.cuotas_fraccion} cuotas (máx. 3 cuotas según Ordenanza)` }]
       : []),
@@ -354,8 +362,11 @@ export function generarBoletaMultaPDF(multa: {
     { k: 'Estado Actual:', v: multa.estado.toUpperCase() },
   ];
 
-  rows.forEach(({ k, v, highlight }, idx) => {
-    const rowH = highlight ? 9 : 7.5;
+  rows.forEach(({ k, v, highlight, multiline }, idx) => {
+    doc.setFontSize(highlight ? 9.2 : 8.5);
+    const valLines = doc.splitTextToSize(v, cw - 72).slice(0, multiline ? 4 : 1);
+    const rowH = highlight ? 9.5 : Math.max(7.2, valLines.length * 4.2 + 3.2);
+
     if (highlight) {
       doc.setFillColor(254, 226, 226);
       doc.rect(mx, y - 4.3, cw, rowH, 'F');
@@ -364,13 +375,11 @@ export function generarBoletaMultaPDF(multa: {
       doc.rect(mx, y - 4, cw, rowH, 'F');
     }
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(highlight ? 9.2 : 8.6);
     doc.setTextColor(highlight ? 127 : 71, highlight ? 29 : 85, highlight ? 29 : 105);
-    doc.text(k, mx + 3, y + 1);
-    doc.setFont('helvetica', highlight || k.includes('Deuda de Aseo') || k.includes('Multa Aplicada') ? 'bold' : 'normal');
+    doc.text(k, mx + 3, y + 0.8);
+    doc.setFont('helvetica', highlight || k.includes('Deuda por Meses') || k.includes('Multa Aplicada') ? 'bold' : 'normal');
     doc.setTextColor(highlight ? 153 : 15, highlight ? 27 : 23, highlight ? 27 : 42);
-    const valLines = doc.splitTextToSize(v, cw - 72).slice(0, 1);
-    doc.text(valLines, mx + 68, y + 1);
+    doc.text(valLines, mx + 68, y + 0.8);
     y += rowH;
   });
 

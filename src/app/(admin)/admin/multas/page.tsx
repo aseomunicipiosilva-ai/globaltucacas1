@@ -831,13 +831,48 @@ export default function MultasSancionesPage() {
                             <button
                               type="button"
                               onClick={() => {
-                                const facsContrib = facturasPendDb.filter(
-                                  (f) => normId(f.identidad) === normId(m.identidad)
-                                );
-                                const deudaCapitalBs = facsContrib.reduce(
-                                  (s, f) => s + (parseFloat(String(f.monto || '0').replace(/[^\d.]/g, '')) || 0),
-                                  0
-                                );
+                                const MESES_NOM = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+                                const idKey = normId(m.identidad);
+                                const userInms = inmueblesDb.filter((i) => normId(i.identidad) === idKey);
+                                const facsContrib = facturasPendDb
+                                  .filter((f) => normId(f.identidad) === idKey)
+                                  .sort((a, b) => String(a.emision || '').localeCompare(String(b.emision || '')));
+
+                                const mesesPendientesLista: string[] = [];
+                                const deudaCapitalBs = facsContrib.reduce((sum, f) => {
+                                  const ref = String(f.referencia || '');
+                                  const em = String(f.emision || '').slice(0, 7);
+                                  if (/^\d{4}-\d{2}$/.test(em)) {
+                                    const [yy, mm] = em.split('-');
+                                    const lbl = `${MESES_NOM[parseInt(mm, 10) - 1] || mm} ${yy}`;
+                                    mesesPendientesLista.push(lbl);
+                                  } else if (ref) {
+                                    mesesPendientesLista.push(ref);
+                                  }
+
+                                  let mFac = parseFloat(String(f.monto || '0').replace(/[^\d.]/g, '')) || 0;
+                                  if (ref.startsWith('CM-') && f.estado !== 'Abonado' && tasaBcv > 0 && userInms.length > 0) {
+                                    const refNorm = ref.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+                                    let targetInms = userInms.filter((inm: any) => {
+                                      const inmNorm = String(inm.inmueble || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+                                      return inmNorm.length >= 3 && inmNorm !== 'PRINCIPAL' && refNorm.includes(inmNorm);
+                                    });
+                                    if (targetInms.length === 0) {
+                                      targetInms = userInms.filter((inm: any) => {
+                                        const codNorm = String(inm.cod_cont || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+                                        return codNorm.length >= 3 && refNorm.includes(codNorm);
+                                      });
+                                    }
+                                    if (targetInms.length === 0) targetInms = userInms;
+                                    const monthlyMmv = targetInms.reduce(
+                                      (acc: number, inm: any) => acc + (parseFloat(inm.mmv_mes || '0') || 0) * (parseFloat(inm.cant_inmuebles || '1') || 1),
+                                      0
+                                    );
+                                    if (monthlyMmv > 0) mFac = monthlyMmv * tasaBcv;
+                                  }
+                                  return sum + mFac;
+                                }, 0);
+
                                 generarBoletaMultaPDF({
                                   referencia: m.referencia,
                                   fecha: m.fecha,
@@ -848,6 +883,7 @@ export default function MultasSancionesPage() {
                                   meta: m.meta,
                                   tasaActual: tasaBcv,
                                   mesesDeudaTotal: facsContrib.length,
+                                  mesesPendientesLista,
                                   deudaCapitalBs,
                                 });
                               }}
