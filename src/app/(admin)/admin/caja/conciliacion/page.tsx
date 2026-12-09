@@ -793,20 +793,21 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
             }
           }
 
-          // Considerar si este pago utilizó saldo a favor previamente disponible (ej. reportado desde el portal)
-          const saldoFavorUsado = parseFloat(String(det.saldo_favor_usado || '0')) || 0;
-          const montoTotalCubierto = montoConciliadoNum + saldoFavorUsado;
+          // Considerar saldo a favor usado tanto desde Portal (saldo_favor_usado) como desde Caja (saldo_usado)
+          const saldoFavorUsadoPortal = parseFloat(String(det.saldo_favor_usado || '0')) || 0;
+          const saldoUsadoCaja = parseFloat(String(det.saldo_usado || '0')) || 0;
+          const montoTotalCubierto = montoConciliadoNum + saldoFavorUsadoPortal + saldoUsadoCaja;
 
           // Considerar abono parcial SOLO si fue marcado explícitamente como abono o si la diferencia supera la variación de tasa cambiaria (3% o más de 10 Bs)
           const diffDeuda = deudaTotal - montoTotalCubierto;
           const esDiferenciaCambiaria = diffDeuda > 0 && (diffDeuda <= 5.00 || (deudaTotal > 0 && (diffDeuda / deudaTotal) <= 0.03));
           const esAbonoParcial = (det.es_abono === true) || (montoTotalCubierto > 0 && diffDeuda > 1.00 && !esDiferenciaCambiaria);
 
-          // Si se utilizó saldo a favor, descontarlo del saldo a favor del inmueble
-          if (saldoFavorUsado > 0) {
+          // Si se utilizó saldo a favor desde el Portal (no descontado aún en Caja), descontarlo del saldo a favor del inmueble
+          if (saldoFavorUsadoPortal > 0) {
             const { data: inmsConSaldo } = await supabase.from('inmuebles').select('id, saldo_favor_bs').eq('identidad', pago.identidad);
             if (inmsConSaldo && inmsConSaldo.length > 0) {
-              let saldoPorRestar = saldoFavorUsado;
+              let saldoPorRestar = saldoFavorUsadoPortal;
               for (const inmItem of inmsConSaldo) {
                 const sActual = parseFloat(inmItem.saldo_favor_bs || '0') || 0;
                 if (sActual > 0) {
