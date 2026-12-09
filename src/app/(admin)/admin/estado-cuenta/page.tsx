@@ -763,15 +763,21 @@ export default function EstadoCuentaPage() {
       if (filtros.length > 0) {
         const { data: inms } = await supabase
           .from('inmuebles')
-          .select('contribuyente, cod_cont, direccion, clasificacion, identidad')
+          .select('contribuyente, cod_cont, inmueble, direccion, clasificacion, identidad, estado')
           .or(filtros.join(','));
         if (inms && inms.length > 0) {
-          const inm = inms[0];
+          const activos = inms.filter((i: any) => i.estado !== 'Eliminado');
+          const listaInms = activos.length > 0 ? activos : inms;
+          const resuelto = resolverInmuebleYDireccionPorReferencias(
+            listaInms,
+            identidadBusqueda || listaInms[0].identidad || '',
+            [row.referencia],
+            direccionFiscal
+          );
+          const inm = resuelto.inmuebleMatch || listaInms[0];
           if (inm.contribuyente) razonSocial = inm.contribuyente;
-          // cod_cont puede ser null si el inmueble no tiene codigo asignado aún
-          codContrib = inm.cod_cont || identidadBusqueda || '---';
-          if (inm.direccion) direccionFiscal = inm.direccion.toUpperCase();
-          // RIF siempre debe mostrarse
+          codContrib = resuelto.codContribuyente || inm.cod_cont || identidadBusqueda || '---';
+          direccionFiscal = resuelto.domicilioFiscal || (inm.direccion ? inm.direccion.toUpperCase() : direccionFiscal);
           rifCiReal = identidadBusqueda || inm.identidad || '---';
         }
       }
