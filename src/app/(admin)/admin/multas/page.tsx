@@ -415,7 +415,9 @@ export default function MultasSancionesPage() {
     });
 
     const art14 = CATALOGO_INFRACCIONES[0];
+    const minMeses = Math.max(1, params.mesesMinimosMora || 4);
     return Array.from(map.values())
+      .filter((r) => r.mesesVencidos >= minMeses)
       .map((r) => {
         const mesesAplicables = Math.min(r.mesesVencidos, Math.max(1, params.topeMesesMulta));
         return {
@@ -480,7 +482,7 @@ export default function MultasSancionesPage() {
     }
     if (
       !confirm(
-        `¿Aplicar Multas Art. 14 MASIVAMENTE a ${pendientes.length} contribuyentes con deuda vencida >${params.diasGraciaMora} días?\n\nCada multa podrá eliminarse individualmente desde Caja o desde este módulo.`
+        `¿Aplicar Multas Art. 14 MASIVAMENTE a ${pendientes.length} contribuyentes con ≥${params.mesesMinimosMora || 4} meses vencidos (>${params.diasGraciaMora} días)?\n\nCada multa podrá eliminarse individualmente desde Caja o desde este módulo.`
       )
     ) {
       return;
@@ -681,7 +683,7 @@ export default function MultasSancionesPage() {
           <div className="text-xs font-bold text-slate-600 mt-0.5 font-mono">{fmtBs(kpis.montoPagBs)}</div>
         </div>
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs">
-          <div className="text-[11px] font-bold uppercase text-slate-500">Morosos Elegibles (&gt;{params.diasGraciaMora} días)</div>
+          <div className="text-[11px] font-bold uppercase text-slate-500">Morosos Elegibles (≥{params.mesesMinimosMora || 4} meses)</div>
           <div className="text-2xl font-black text-amber-700 mt-1">{kpis.morososElegibles}</div>
           <div className="text-xs text-slate-500 mt-0.5">Sin convenio activo · Art. 14 y 87</div>
         </div>
@@ -959,7 +961,7 @@ export default function MultasSancionesPage() {
                 Flujo Legal de 3 Notificaciones (cada 15 días), Citación, Cierre y Hacienda
               </h2>
               <p className="text-[11px] text-slate-600">
-                Contribuyentes con facturas vencidas &gt;{params.diasGraciaMora} días {params.excluirConConvenio ? '(excluye convenios/decretos activos)' : ''}.
+                Contribuyentes con ≥{params.mesesMinimosMora || 4} meses vencidos (&gt;{params.diasGraciaMora} días) {params.excluirConConvenio ? '(excluye convenios/decretos activos)' : ''}.
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
@@ -1129,6 +1131,16 @@ export default function MultasSancionesPage() {
                 step="0.1"
                 value={params.tasaActivaBcvAnual}
                 onChange={(e) => setParams({ ...params, tasaActivaBcvAnual: parseFloat(e.target.value) || 0 })}
+                className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Meses Mínimos Vencidos (Multa)</label>
+              <input
+                type="number"
+                min={1}
+                value={params.mesesMinimosMora || 4}
+                onChange={(e) => setParams({ ...params, mesesMinimosMora: Math.max(1, parseInt(e.target.value) || 4) })}
                 className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm font-mono font-bold"
               />
             </div>

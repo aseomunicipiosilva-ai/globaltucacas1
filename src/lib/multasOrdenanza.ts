@@ -20,6 +20,7 @@ export interface MultaParametrosConfig {
   modoActivo: boolean; // false = Modo Informativo / Piloto, true = Cobro Activo en Caja
   tasaActivaBcvAnual: number; // % anual promedio 6 bancos BCV para intereses moratorios (Art. 84-86)
   diasGraciaMora: number; // Art. 84-86: 30 días
+  mesesMinimosMora: number; // Cantidad mínima de meses vencidos para aplicar multa (a partir del 4to mes vencido)
   fechaVigenciaMora: string; // YYYY-MM-DD desde la cual aplica multa automática por mora
   excluirConConvenio: boolean; // Excluir contribuyentes con decreto/convenio activo
   topeMesesMulta: number; // Tope referencial de meses acumulables (COT)
@@ -29,6 +30,7 @@ export const DEFAULT_MULTA_PARAMS: MultaParametrosConfig = {
   modoActivo: true,
   tasaActivaBcvAnual: 59.5,
   diasGraciaMora: 30,
+  mesesMinimosMora: 4,
   fechaVigenciaMora: '2026-12-01',
   excluirConConvenio: true,
   topeMesesMulta: 12,
