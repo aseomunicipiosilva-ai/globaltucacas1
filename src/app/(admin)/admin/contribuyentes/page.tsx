@@ -129,6 +129,7 @@ function ContribuyentesPageContent() {
   const [nuevaActividadMes, setNuevaActividadMes] = useState('');
   const [nuevoNivelMes, setNuevoNivelMes] = useState('0 - 50 m²');
   const [nuevoMontoMes, setNuevoMontoMes] = useState('');
+  const [aplicarATodosLosMeses, setAplicarATodosLosMeses] = useState(false);
   const [isSavingMes, setIsSavingMes] = useState(false);
   const [periodoModo, setPeriodoModo] = useState<'rango' | 'todos'>('rango');
   const [periodoAnio, setPeriodoAnio] = useState<number>(new Date().getFullYear());
@@ -524,11 +525,18 @@ function ContribuyentesPageContent() {
         return;
       }
 
-      // Actualizar monto de la factura en Supabase
+      const facturasObjetivo = aplicarATodosLosMeses
+        ? viewFacturasDb.filter((f: any) => f.estado === 'Pendiente' || f.estado === 'Abonado')
+        : [modificandoMes];
+      const listaFinal = facturasObjetivo.length > 0 ? facturasObjetivo : [modificandoMes];
+      const targetIds = listaFinal.map((f: any) => f.id);
+      const targetRefs = listaFinal.map((f: any) => f.referencia).filter(Boolean);
+
+      // Actualizar monto de la(s) factura(s) en Supabase
       const { error: fErr } = await supabase
         .from('facturas')
         .update({ monto: nuevoMonto.toFixed(2) })
-        .eq('id', modificandoMes.id);
+        .in('id', targetIds);
 
       if (fErr) throw fErr;
 
@@ -543,7 +551,7 @@ function ContribuyentesPageContent() {
         if (tipoRes) factorMes = tipoRes.factor || 0;
       }
 
-      // Guardar el ajuste específico del mes en sistema_config SIN alterar los otros meses del inmueble
+      // Guardar el ajuste específico del/los mes(es) en sistema_config
       const mesAjuste = {
         actividad: nuevaActividadMes,
         nivel: nuevoNivelMes,
@@ -553,19 +561,29 @@ function ContribuyentesPageContent() {
 
       try {
         const { data: cfgRow } = await supabase.from('sistema_config').select('valor').eq('id', 'facturas_ajustes_meses').maybeSingle();
-        const ajustes = (cfgRow && cfgRow.valor) ? cfgRow.valor : {};
-        ajustes[modificandoMes.referencia] = mesAjuste;
+        const ajustes = (cfgRow && cfgRow.valor) ? (typeof cfgRow.valor === 'string' ? JSON.parse(cfgRow.valor) : { ...cfgRow.valor }) : {};
+        const nuevosAjustesLocal: Record<string, any> = {};
+        targetRefs.forEach((ref: string) => {
+          ajustes[ref] = mesAjuste;
+          nuevosAjustesLocal[ref] = mesAjuste;
+        });
         await supabase.from('sistema_config').upsert({ id: 'facturas_ajustes_meses', valor: ajustes });
-        setFacturasAjustes(prev => ({ ...prev, [modificandoMes.referencia]: mesAjuste }));
+        setFacturasAjustes(prev => ({ ...prev, ...nuevosAjustesLocal }));
       } catch (err) {
         console.error('Error guardando ajuste mensual:', err);
       }
 
       // Actualizar estado local de facturas
-      setViewFacturasDb(prev => prev.map(f => f.id === modificandoMes.id ? { ...f, monto: nuevoMonto.toFixed(2) } : f));
-      setFacturas(prev => prev.map(f => f.id === modificandoMes.id ? { ...f, monto: nuevoMonto.toFixed(2) } : f));
+      const targetIdSet = new Set(targetIds);
+      setViewFacturasDb(prev => prev.map(f => targetIdSet.has(f.id) ? { ...f, monto: nuevoMonto.toFixed(2) } : f));
+      setFacturas(prev => prev.map(f => targetIdSet.has(f.id) ? { ...f, monto: nuevoMonto.toFixed(2) } : f));
 
-      alert(`Actividad y monto del mes ${modificandoMes.referencia} actualizados correctamente.`);
+      alert(
+        aplicarATodosLosMeses
+          ? `Actividad y monto actualizados en los ${listaFinal.length} mes(es) pendientes correctamente.`
+          : `Actividad y monto del mes ${modificandoMes.referencia} actualizados correctamente.`
+      );
+      setAplicarATodosLosMeses(false);
       setModificandoMes(null);
     } catch (e: any) {
       alert('Error modificando actividad del mes: ' + e.message);
@@ -4204,10 +4222,29 @@ function ContribuyentesPageContent() {
                 <span className="text-[10px] text-slate-400 mt-1 block">Puede editar manualmente el monto si requiere un ajuste específico.</span>
               </div>
 
+              <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={aplicarATodosLosMeses}
+                    onChange={(e) => setAplicarATodosLosMeses(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
+                  />
+                  <div className="text-xs">
+                    <span className="font-bold text-blue-900 block">
+                      Aplicar a TODOS los meses pendientes ({viewFacturasDb.filter((f: any) => f.estado === 'Pendiente' || f.estado === 'Abonado').length} mes(es))
+                    </span>
+                    <span className="text-[10px] text-blue-700">
+                      Si está marcado, aplica esta misma actividad y tarifa a todos los meses pendientes de este contribuyente en un solo paso.
+                    </span>
+                  </div>
+                </label>
+              </div>
+
               <div className="flex gap-2 pt-3 border-t">
                 <button
                   type="button"
-                  onClick={() => setModificandoMes(null)}
+                  onClick={() => { setAplicarATodosLosMeses(false); setModificandoMes(null); }}
                   className="flex-1 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
                 >
                   Cancelar
