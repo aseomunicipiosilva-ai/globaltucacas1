@@ -70,7 +70,9 @@ export function resolverInmuebleYDireccionPorReferencias(
 ): { inmuebleMatch: any | null; codContribuyente: string; domicilioFiscal: string } {
   const norm = (s: any) => String(s || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
   const idNorm = norm(identidad);
-  const misInms = (inmuebles || []).filter((i: any) => norm(i.identidad) === idNorm);
+  const misInms = (inmuebles || []).filter((i: any) =>
+    norm(i.identidad || i.Identidad) === idNorm && i.estado !== 'Eliminado'
+  );
 
   if (misInms.length === 0) {
     return {
@@ -89,15 +91,28 @@ export function resolverInmuebleYDireccionPorReferencias(
     const refCodeNorm = norm(m[1]);
     if (!refCodeNorm) continue;
 
-    const hit = misInms.find((inm: any) => {
-      const inmNorm = norm(inm.inmueble);
-      const codNorm = norm(inm.cod_cont);
-      return (inmNorm && inmNorm === refCodeNorm) || (codNorm && codNorm === refCodeNorm);
+    // 1. Coincidencia exacta por inmueble o cod_cont
+    let hit = misInms.find((inm: any) => {
+      const inmNorm = norm(inm.inmueble || inm.Inmueble);
+      const codNorm = norm(inm.cod_cont || inm.CodCont);
+      return (inmNorm && inmNorm !== 'PRINCIPAL' && inmNorm === refCodeNorm) || (codNorm && codNorm === refCodeNorm);
     });
+    // 2. Coincidencia parcial (ej. CM-C-000227-Inmueble2-12-2026)
+    if (!hit) {
+      hit = misInms.find((inm: any) => {
+        const inmNorm = norm(inm.inmueble || inm.Inmueble);
+        const codNorm = norm(inm.cod_cont || inm.CodCont);
+        return (inmNorm && inmNorm.length > 2 && inmNorm !== 'PRINCIPAL' && refCodeNorm.includes(inmNorm)) ||
+               (codNorm && codNorm.length > 2 && refCodeNorm.includes(codNorm));
+      });
+    }
 
-    if (hit && !seenIds.has(String(hit.id))) {
-      seenIds.add(String(hit.id));
-      matchedInms.push(hit);
+    if (hit) {
+      const hitKey = String(hit.id ?? hit.cod_cont ?? hit.inmueble ?? hit.direccion ?? '');
+      if (!seenIds.has(hitKey)) {
+        seenIds.add(hitKey);
+        matchedInms.push(hit);
+      }
     }
   }
 

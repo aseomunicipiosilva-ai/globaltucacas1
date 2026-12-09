@@ -34,8 +34,13 @@ export default function EstadoCuentaPage() {
   // Handle both jsonb (object) and text (string) detalles column
   const parseDetalles = (raw: any): any => {
     if (!raw) return {};
-    if (typeof raw === 'object') return raw;
-    try { return JSON.parse(raw); } catch (e) { return {}; }
+    let det = raw;
+    for (let i = 0; i < 2; i++) {
+      if (typeof det === 'string') {
+        try { det = JSON.parse(det); } catch { return {}; }
+      }
+    }
+    return det && typeof det === 'object' ? det : {};
   };
 
   // Carga fresca de recibos desde Supabase (para que los pagos recientes aparezcan de inmediato)
@@ -283,15 +288,13 @@ export default function EstadoCuentaPage() {
   };
 
   const fetchAbonos = async () => {
-    try { const { data } = await supabase.from('pagos_reportados').select('*').order('created_at', { ascending: false }).limit(2000); if (data) setAllPagos(data); } catch (e) { }
     try {
-      const { data } = await supabase
-        .from('pagos_reportados')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(500);
-      if (data) {
-        const abonos = data.filter((p: any) => parseDetalles(p.detalles).es_abono === true);
+      const res = await fetch('/api/pagos-reportados?recent=300', { cache: 'no-store' });
+      if (res.ok) {
+        const json = await res.json();
+        const lista = Array.isArray(json.pagos) ? json.pagos : [];
+        setAllPagos(lista);
+        const abonos = lista.filter((p: any) => parseDetalles(p.detalles).es_abono === true);
         setAbonosAprobados(abonos);
       }
     } catch (e) { console.error('fetchAbonos:', e); }
@@ -763,7 +766,7 @@ export default function EstadoCuentaPage() {
       if (filtros.length > 0) {
         const { data: inms } = await supabase
           .from('inmuebles')
-          .select('contribuyente, cod_cont, inmueble, direccion, clasificacion, identidad, estado')
+          .select('id, contribuyente, cod_cont, inmueble, direccion, clasificacion, identidad, estado')
           .or(filtros.join(','));
         if (inms && inms.length > 0) {
           const activos = inms.filter((i: any) => i.estado !== 'Eliminado');
