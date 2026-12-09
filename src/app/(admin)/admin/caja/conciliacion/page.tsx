@@ -65,8 +65,13 @@ function fmtFecha(iso: string | undefined) {
 
 function parseDetalles(raw: any): any {
   if (!raw) return {};
-  if (typeof raw === 'object') return raw;
-  try { return JSON.parse(raw); } catch { return {}; }
+  let det = raw;
+  for (let i = 0; i < 2; i++) {
+    if (typeof det === 'string') {
+      try { det = JSON.parse(det); } catch { return {}; }
+    }
+  }
+  return det && typeof det === 'object' ? det : {};
 }
 
 // ─── MODAL COMPROBANTE ──────────────────────────────────
@@ -1438,30 +1443,44 @@ export default function ConciliacionPage() {
     const esPendiente = pago.estado === 'Por Verificar' || pago.estado === 'Pendiente';
     const esAprobado = pago.estado === 'Aprobado';
     const m = parseFloat(String(pago.monto||'0').replace(/[^0-9.]/g,''));
+    const motivoRechazo = String(det.motivo_rechazo || det.observaciones || '').trim();
+    const tieneComprobante = Boolean(det.comprobante_url || det.comprobante_b64 || det.comprobante);
     filas.push(
       <tr key={'doc'+idx} className="bg-slate-100 border-t border-slate-200">
-        <td colSpan={10} className="px-3 py-1 text-xs text-slate-600 font-mono">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate">{docInfo}</span>
-            {isMultiple && (
-              <span className="shrink-0 bg-indigo-100 text-indigo-800 border border-indigo-300 font-bold px-2 py-0.5 rounded text-[10px] tracking-wide uppercase">
-                🔗 {numTransf} {det.monto_total_grupo ? '• Grupo Total: Bs. ' + fmt(parseFloat(det.monto_total_grupo)) : ''}
-              </span>
-            )}
+        <td colSpan={10} className="px-2.5 py-1 text-[11px] text-slate-600 font-mono">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="truncate max-w-[700px]">{docInfo}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {isMultiple && (
+                <span className="bg-indigo-100 text-indigo-800 border border-indigo-300 font-bold px-2 py-0.5 rounded text-[10px] tracking-wide uppercase">
+                  🔗 {numTransf} {det.monto_total_grupo ? '• Grupo Total: Bs. ' + fmt(parseFloat(det.monto_total_grupo)) : ''}
+                </span>
+              )}
+              {pago.estado === 'Rechazado' && (
+                <button
+                  type="button"
+                  onClick={() => abrir(pago, 'comprobante')}
+                  className="bg-blue-600 hover:bg-blue-700 text-white font-sans font-bold px-2.5 py-0.5 rounded text-[11px] inline-flex items-center gap-1 shadow-xs"
+                  title="Ver comprobante de este pago rechazado"
+                >
+                  <Eye size={13} /> {tieneComprobante ? 'Ver Comprobante' : 'Ver Detalle / Comprobante'}
+                </button>
+              )}
+            </div>
           </div>
         </td>
       </tr>,
       <tr key={'d'+idx} className="hover:bg-blue-50/30 transition-colors border-b border-slate-100">
-        <td className="px-3 py-2 text-xs font-mono text-slate-700">
-                    {(() => {
+        <td className="px-2 py-2 text-xs font-mono text-slate-700">
+          {(() => {
             const inm = inmuebles.find((i: any) => (i.identidad || '').replace(/-/g, '').toUpperCase() === (pago.identidad || '').replace(/-/g, '').toUpperCase());
             const nombre = inm?.contribuyente || pago.contribuyente || '---';
-            return <div className="font-bold font-sans text-[11px] truncate max-w-[150px]" title={nombre}>{nombre}</div>;
+            return <div className="font-bold font-sans text-[11px] truncate max-w-[140px]" title={nombre}>{nombre}</div>;
           })()}
           <div className="text-[10px] text-slate-500">{pago.identidad}</div>
         </td>
-        <td className="px-3 py-2 text-xs text-slate-600">{det.cod_inmueble || pago.cod_inmueble || '---'}</td>
-        <td className="px-3 py-2 text-xs font-mono text-slate-600">
+        <td className="px-2 py-2 text-[11px] text-slate-600 whitespace-nowrap">{det.cod_inmueble || pago.cod_inmueble || '---'}</td>
+        <td className="px-2 py-2 text-xs font-mono text-slate-600 whitespace-nowrap">
           <div className="font-bold text-slate-800">{pago.referencia || '---'}</div>
           {isMultiple && (
             <div className="text-[10px] text-indigo-600 font-sans font-semibold mt-0.5">
@@ -1469,30 +1488,52 @@ export default function ConciliacionPage() {
             </div>
           )}
         </td>
-        <td className="px-3 py-2 text-xs text-slate-500 whitespace-nowrap">{fmtFecha(pago.created_at)}</td>
-        <td className="px-3 py-2 text-xs text-slate-500 whitespace-nowrap">{det.fecha_transaccion || (pago.fecha_transaccion||'').split('T')[0] || '---'}</td>
-        <td className="px-3 py-2 text-xs text-slate-600">{pago.tipo || '---'}</td>
-        <td className="px-3 py-2 text-xs text-slate-600">{pago.banco || '---'}</td>
-        <td className="px-3 py-2 text-xs text-slate-600">{pago.banco_destino || det.banco_destino || 'BANESCO - 0134 - 1715'}</td>
-        <td className={'px-3 py-2 text-xs '+estatusCls(pago.estado||'')}>
-            <div className="font-bold">{pago.estado || '---'}</div>
-            {pago.estado === 'Rechazado' && (det.motivo_rechazo || det.observaciones) && (
-              <div className="text-[10px] text-red-700 font-sans font-normal mt-0.5 bg-red-50 p-1.5 rounded border border-red-200 max-w-[220px] shadow-sm" title={det.motivo_rechazo || det.observaciones}>
-                <span className="font-bold">Motivo:</span> {det.motivo_rechazo || det.observaciones}
-              </div>
-            )}
-          </td>
-        <td className="px-3 py-2 text-sm font-bold text-right text-slate-800">
-          <div className="flex items-center justify-end gap-2">
+        <td className="px-2 py-2 text-[11px] text-slate-500 whitespace-nowrap">{fmtFecha(pago.created_at)}</td>
+        <td className="px-2 py-2 text-[11px] text-slate-500 whitespace-nowrap">{det.fecha_transaccion || (pago.fecha_transaccion||'').split('T')[0] || '---'}</td>
+        <td className="px-2 py-2 text-[11px] text-slate-600 whitespace-nowrap">{pago.tipo || '---'}</td>
+        <td className="px-2 py-2 text-[11px] text-slate-600 max-w-[110px] truncate" title={pago.banco || ''}>{pago.banco || '---'}</td>
+        <td className="px-2 py-2 text-[11px] text-slate-600 max-w-[125px] truncate" title={pago.banco_destino || det.banco_destino || 'BANESCO - 0134 - 1715'}>{pago.banco_destino || det.banco_destino || 'BANESCO - 0134 - 1715'}</td>
+        <td className={'px-2 py-2 text-xs whitespace-nowrap '+estatusCls(pago.estado||'')}>
+          <div className="font-bold">{pago.estado || '---'}</div>
+        </td>
+        <td className="px-2 py-2 text-xs font-bold text-right text-slate-800 whitespace-nowrap">
+          <div className="flex items-center justify-end gap-1.5">
             <span>{fmt(m)}</span>
-            {esPendiente && !isCajero && <button onClick={()=>abrir(pago,'conciliar')} title="Conciliar pago" className="text-slate-500 hover:text-blue-700 transition-colors"><Landmark size={18}/></button>}
-            {(det.comprobante_url || det.comprobante_b64) && <button onClick={()=>abrir(pago,'comprobante')} title="Ver comprobante de esta transferencia" className="text-blue-600 hover:text-blue-800 transition-colors"><Eye size={18}/></button>}
-            {(esAprobado || pago.estado === 'Con Diferencia') && !isCajero && <button onClick={()=>abrir(pago,'conciliar')} title="Ver / Editar Conciliación" className="text-emerald-600 hover:text-emerald-800 transition-colors"><Pencil size={16}/></button>}
-            {!isCajero && <button onClick={()=>eliminarPago(pago)} title="Eliminar" className="text-red-500 hover:text-red-700 transition-colors"><Trash2 size={16}/></button>}
+            {esPendiente && !isCajero && <button onClick={()=>abrir(pago,'conciliar')} title="Conciliar pago" className="text-slate-500 hover:text-blue-700 transition-colors"><Landmark size={17}/></button>}
+            {(tieneComprobante || pago.estado === 'Rechazado') && <button onClick={()=>abrir(pago,'comprobante')} title="Ver comprobante de esta transferencia" className="text-blue-600 hover:text-blue-800 transition-colors"><Eye size={17}/></button>}
+            {(esAprobado || pago.estado === 'Con Diferencia') && !isCajero && <button onClick={()=>abrir(pago,'conciliar')} title="Ver / Editar Conciliación" className="text-emerald-600 hover:text-emerald-800 transition-colors"><Pencil size={15}/></button>}
+            {!isCajero && <button onClick={()=>eliminarPago(pago)} title="Eliminar" className="text-red-500 hover:text-red-700 transition-colors"><Trash2 size={15}/></button>}
           </div>
         </td>
       </tr>
     );
+    if (pago.estado === 'Rechazado') {
+      filas.push(
+        <tr key={'rej'+idx} className="bg-red-50/90 border-b border-red-200">
+          <td colSpan={10} className="px-3 py-2 text-xs text-red-900">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2 py-0.5 rounded bg-red-600 text-white font-bold text-[10px] uppercase">Rechazado</span>
+                <span>
+                  <strong className="text-red-800">Motivo del rechazo:</strong>{' '}
+                  {motivoRechazo || 'Sin motivo registrado'}
+                </span>
+                <span className="text-slate-600 font-mono text-[11px]">
+                  | Monto: <strong className="text-slate-900">Bs. {fmt(m)}</strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => abrir(pago, 'comprobante')}
+                className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1 rounded text-xs inline-flex items-center gap-1.5 shadow-xs shrink-0"
+              >
+                <Eye size={14} /> Ver Comprobante
+              </button>
+            </div>
+          </td>
+        </tr>
+      );
+    }
   });
 
   return (
@@ -1533,7 +1574,7 @@ export default function ConciliacionPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left">
               <thead className="bg-slate-100 border-b border-slate-300">
-                <tr>{['Contribuyente','Inmueble','Referencia','Reportado','Transaccion','Tipo','Banco Orig','Banco Dest','Estatus','Monto'].map(h=><th key={h} className="px-3 py-2 text-[11px] font-bold text-slate-600 uppercase tracking-wide">{h}</th>)}</tr>
+                <tr>{['Contribuyente','Inmueble','Referencia','Reportado','Transaccion','Tipo','Banco Orig','Banco Dest','Estatus','Monto'].map(h=><th key={h} className="px-2 py-2 text-[10px] font-bold text-slate-600 uppercase tracking-wide whitespace-nowrap">{h}</th>)}</tr>
               </thead>
               <tbody>{filas}</tbody>
             </table>
