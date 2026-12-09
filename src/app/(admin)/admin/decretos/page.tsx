@@ -13,7 +13,7 @@ const bancosVenezuela = [
   'Banco Bicentenario', 'Banco Caroní', 'Banco de Venezuela', 'Banco del Tesoro', 
   'Banco Exterior', 'Banco Mercantil', 'Banco Nacional de Crédito (BNC)', 'Banco Plaza',
   'Banco Provincial', 'Banco Sofitasa', 'Banco del Sur', 'Banesco', 'Banplus', 'Bancrecer',
-  'Mi Banco', 'Banco Internacional (BIB)', 'Banco Venezolano de Crédito (BVC)',
+  'Mi Banco', 'R4 Banco Microfinanciero', 'Banco Internacional (BIB)', 'Banco Venezolano de Crédito (BVC)',
   'BanFanb', 'Bancovi', 'Otro'
 ].sort();
 

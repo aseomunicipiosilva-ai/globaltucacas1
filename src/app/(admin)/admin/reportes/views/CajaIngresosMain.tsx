@@ -64,7 +64,7 @@ const matchCajero = (cajeroVal: string, filterVal: string) => {
   return normalizeCajero(cajeroVal) === normalizeCajero(filterVal);
 };
 
-const BANCOS = ['BANESCO','BANCO NACIONAL CREDITO BNC','BDT','BANCO DE VENEZUELA','PROVINCIAL','MERCANTIL','BOD','BANCO DEL CARIBE','BANCO PLAZA','BANCO EXTERIOR','SOFITASA','BANCAMIGA','MIBANCO'];
+const BANCOS = ['BANESCO','BANCO NACIONAL CREDITO BNC','BDT','BANCO DE VENEZUELA','PROVINCIAL','MERCANTIL','BOD','BANCO DEL CARIBE','BANCO PLAZA','BANCO EXTERIOR','SOFITASA','BANCAMIGA','MIBANCO','R4 BANCO MICROFINANCIERO'];
 
 export default function CajaIngresosMain({ pagos, cajeros, isAdmin, currentUser, tcmmv, contribuyentes, onBack, loading, onRefresh }: Props) {
   const today = getTodayStr();
