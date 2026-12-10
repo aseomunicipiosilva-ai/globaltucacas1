@@ -788,8 +788,12 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
           let usarTasaPersonalizada = false;
           let factorTasa = 1;
           const totalSelNum = parseFloat(String(det.total_seleccionado || '0')) || 0;
-          if (totalSelNum > 0) {
-            // Usar total_seleccionado (ya incluye tasa BCV del día y servicios seleccionados en Caja)
+          const todasSinPagarNiAbonar =
+            facsPendientes.length === facs.length &&
+            facsPendientes.every((f) => f.estado !== 'Abonado');
+          if (totalSelNum > 0 && todasSinPagarNiAbonar) {
+            // Usar total_seleccionado SOLO cuando ninguna factura ha sido pagada/abonada aún
+            // (evita inflar el saldo restante al aprobar la 2da transferencia de un pago múltiple)
             deudaTotal = totalSelNum;
             const deudaFacturasObjetivo = Math.max(0, totalSelNum - montoServiciosIncluidos);
             if (deudaFacturasBase > 0 && deudaFacturasObjetivo > 0) {
