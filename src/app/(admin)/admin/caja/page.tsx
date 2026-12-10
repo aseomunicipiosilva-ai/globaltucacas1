@@ -529,12 +529,15 @@ export default function CajaPage() {
     }
     
     if (user) {
+      const identidadClean = (user.Identidad || '').replace(/-/g, '').toUpperCase();
+      const idVariants = Array.from(new Set([user.Identidad, identidadClean].filter(Boolean)));
+
       // Obtener saldo_favor_bs fresco desde Supabase (el contexto puede estar desactualizado
       // si hubo conciliaciones o notas de crédito posteriores a la carga inicial)
       const { data: inmFresh } = await supabase
         .from('inmuebles')
         .select('saldo_favor_bs')
-        .or(`identidad.eq.${user.Identidad},identidad.eq.${cleanFullDoc}`);
+        .in('identidad', idVariants);
       
       const saldoFavorFresh = (inmFresh || []).reduce(
         (sum: number, i: any) => sum + (parseFloat(i.saldo_favor_bs || '0') || 0), 0
@@ -544,7 +547,6 @@ export default function CajaPage() {
       
       // Consulta directa a Supabase: siempre fresca, incluye todas las CM- mensuales
       // Incluye variantes de identidad (con/sin guión) + búsqueda por nombre (recibos antiguas sin identidad)
-      const identidadClean = (user.Identidad || '').replace(/-/g, '').toUpperCase();
       const { data: allUserFacturas } = await supabase
         .from('facturas')
         .select('*')
@@ -810,7 +812,7 @@ export default function CajaPage() {
         supabase
           .from('servicios_especiales')
           .select('*')
-          .or(`identidad.eq.${user.Identidad},identidad.eq.${cleanFullDoc}`)
+          .in('identidad', idVariants)
           .eq('estado', 'Pendiente'),
         supabase
           .from('sistema_config')
@@ -846,7 +848,7 @@ export default function CajaPage() {
         const { data: anuladasRows } = await supabase
           .from('servicios_especiales')
           .select('id, referencia, descripcion, monto, fecha, notas, estado, created_at')
-          .or(`identidad.eq.${user.Identidad},identidad.eq.${cleanFullDoc}`)
+          .in('identidad', idVariants)
           .ilike('referencia', 'MULTA-%')
           .eq('estado', 'Anulado')
           .order('created_at', { ascending: false })
@@ -861,7 +863,7 @@ export default function CajaPage() {
         const { data: callRows } = await supabase
           .from('servicios_especiales')
           .select('creado_por, fecha, notas, created_at')
-          .or(`identidad.eq.${user.Identidad},identidad.eq.${cleanFullDoc}`)
+          .in('identidad', idVariants)
           .ilike('referencia', 'CALL-%')
           .order('created_at', { ascending: false })
           .limit(1);
@@ -2458,7 +2460,161 @@ await supabase.from('documentos').insert([{
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Listado de Deudas */}
             <div className="lg:col-span-2 space-y-6">
-            
+
+            {/* Multas y Sanciones Pendientes (Ordenanza) visibles primero en Caja */}
+            {(() => {
+              const multasPend = serviciosEsp.filter((s) => s.tipo === 'multa' || String(s.referencia || '').toUpperCase().startsWith('MULTA-'));
+              if (multasPend.length === 0) return null;
+              return (
+                <div className="bg-white rounded-lg shadow-sm border-2 border-rose-300 overflow-hidden">
+                  <div className="bg-rose-50 px-4 py-3 border-b border-rose-200 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Gavel className="w-5 h-5 text-rose-600" />
+                      <h3 className="font-bold text-rose-900">Multas y Sanciones Pendientes (Ordenanza)</h3>
+                      <span className="text-xs text-rose-700 font-bold">({multasPend.length})</span>
+                    </div>
+                  </div>
+                  <div className="p-4 space-y-2">
+                    {multasPend.map((s) => {
+                      let metaM: any = {};
+                      try { metaM = typeof s.notas === 'string' ? JSON.parse(s.notas) : (s.notas || {}); } catch {}
+                      const checked = selectedServicios.includes(s.referencia);
+                      return (
+                        <div
+                          key={s.referencia}
+                          className={`flex items-center justify-between gap-3 p-3 border rounded-lg transition-colors ${
+                            checked ? 'bg-rose-50 border-rose-300' : 'hover:bg-slate-50 border-slate-200'
+                          }`}
+                        >
+                          <label className="flex items-center gap-3 cursor-pointer flex-1 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleServicio(s.referencia)}
+                              className="w-4 h-4 text-rose-600 rounded border-slate-300 focus:ring-rose-500 shrink-0"
+                            />
+                            <Gavel className="w-4 h-4 text-rose-500 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <p className="font-semibold text-sm text-slate-800">{s.descripcion}</p>
+                                {metaM?.monto_mmv > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                    {metaM.monto_mmv} TCMV-BCV
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-500">
+                                {s.referencia} • {s.fecha}{metaM?.articulo ? ` • ${metaM.articulo}` : ''}
+                              </p>
+                            </div>
+                          </label>
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <span className="font-bold text-rose-700 whitespace-nowrap">
+                              Bs. {formatBs(getServicioMonto(s))}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const masterKey = window.prompt(
+                                  `Para eliminar la multa ${s.referencia} (${foundUser?.Contribuyente || s.contribuyente}), ingrese la Clave Master:`
+                                );
+                                if (masterKey === null) return;
+                                if (masterKey.trim() !== 'Omar..') {
+                                  alert('Clave master incorrecta. No autorizado para eliminar multas.');
+                                  return;
+                                }
+                                const notaMotivo = window.prompt(
+                                  `Ingrese la NOTA / MOTIVO de eliminación (obligatorio).\nEjemplo: "Eliminada la multa de ${foundUser?.Contribuyente || s.contribuyente}, usuario pagó a las 10:02 antes que se implementaran las multas":`
+                                );
+                                if (notaMotivo === null) return;
+                                const notaTrim = notaMotivo.trim();
+                                if (notaTrim.length < 4) {
+                                  alert('Debe escribir una nota o motivo válido para eliminar la multa.');
+                                  return;
+                                }
+                                const cajero = (typeof window !== 'undefined' ? localStorage.getItem('adminUser') : null) || 'Cajero';
+                                const fechaElim = new Date().toISOString();
+                                const nuevasNotas = {
+                                  ...metaM,
+                                  motivo_eliminacion: notaTrim,
+                                  eliminado_por: cajero,
+                                  fecha_eliminacion: fechaElim,
+                                  autorizado_por: 'Clave Master',
+                                };
+                                const { error } = await supabase
+                                  .from('servicios_especiales')
+                                  .update({
+                                    estado: 'Anulado',
+                                    notas: JSON.stringify(nuevasNotas),
+                                  })
+                                  .eq('id', s.id);
+                                if (error) {
+                                  alert('Error eliminando multa: ' + error.message);
+                                  return;
+                                }
+                                setServiciosEsp((prev) => prev.filter((x) => x.id !== s.id));
+                                setSelectedServicios((prev) => prev.filter((r) => r !== s.referencia));
+                                setMultasEliminadas((prev) => [
+                                  { ...s, estado: 'Anulado', notas: JSON.stringify(nuevasNotas) },
+                                  ...prev.filter((x) => x.id !== s.id),
+                                ]);
+                                try {
+                                  await logAudit('ELIMINAR_MULTA_CAJA', {
+                                    cajero,
+                                    autorizado_por: 'Clave Master',
+                                    motivo_eliminacion: notaTrim,
+                                    referencia: s.referencia,
+                                    identidad: foundUser?.Identidad || s.identidad,
+                                    contribuyente: foundUser?.Contribuyente || s.contribuyente,
+                                    monto: getServicioMonto(s),
+                                  });
+                                } catch {}
+                                alert(`Multa ${s.referencia} eliminada.\nNota guardada: "${notaTrim}"`);
+                              }}
+                              className="px-2 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 text-xs font-bold inline-flex items-center gap-1 transition-colors"
+                              title="Eliminar esta multa"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" /> Eliminar
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Historial visible de Multas Eliminadas/Anuladas con su nota de justificación */}
+            {multasEliminadas.length > 0 && (
+              <div className="bg-amber-50/80 rounded-lg border border-amber-200 p-3 space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  Historial de Multas Eliminadas ({multasEliminadas.length})
+                </div>
+                {multasEliminadas.map((m: any) => {
+                  let metaE: any = {};
+                  try { metaE = typeof m.notas === 'string' ? JSON.parse(m.notas) : (m.notas || {}); } catch {}
+                  const fechaE = metaE.fecha_eliminacion
+                    ? new Date(metaE.fecha_eliminacion).toLocaleString('es-VE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                    : (m.fecha || '');
+                  return (
+                    <div key={m.id || m.referencia} className="bg-white/90 border border-amber-200/80 rounded-md px-3 py-2 text-xs text-slate-700">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-mono font-bold text-rose-700 line-through">{m.referencia}</span>
+                        <span className="text-[10px] text-slate-500">
+                          Eliminada por <strong>{metaE.eliminado_por || 'Admin'}</strong>{fechaE ? ` · ${fechaE}` : ''}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-amber-950 font-medium">
+                        <span className="font-bold text-amber-800">Nota:</span> {metaE.motivo_eliminacion || 'Sin nota registrada'}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden">
               <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -2737,160 +2893,6 @@ await supabase.from('documentos').insert([{
                     </span>
                   )}
                 </div>
-              </div>
-            )}
-
-            {/* Multas y Sanciones Pendientes (Ordenanza) con opción de eliminar en Caja */}
-            {(() => {
-              const multasPend = serviciosEsp.filter((s) => s.tipo === 'multa' || String(s.referencia || '').toUpperCase().startsWith('MULTA-'));
-              if (multasPend.length === 0) return null;
-              return (
-                <div className="bg-white rounded-lg shadow-sm border border-rose-200 overflow-hidden">
-                  <div className="bg-rose-50 px-4 py-3 border-b border-rose-200 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <Gavel className="w-5 h-5 text-rose-600" />
-                      <h3 className="font-bold text-rose-900">Multas y Sanciones Pendientes (Ordenanza)</h3>
-                      <span className="text-xs text-rose-700 font-bold">({multasPend.length})</span>
-                    </div>
-                  </div>
-                  <div className="p-4 space-y-2">
-                    {multasPend.map((s) => {
-                      let metaM: any = {};
-                      try { metaM = typeof s.notas === 'string' ? JSON.parse(s.notas) : (s.notas || {}); } catch {}
-                      const checked = selectedServicios.includes(s.referencia);
-                      return (
-                        <div
-                          key={s.referencia}
-                          className={`flex items-center justify-between gap-3 p-3 border rounded-lg transition-colors ${
-                            checked ? 'bg-rose-50 border-rose-300' : 'hover:bg-slate-50 border-slate-200'
-                          }`}
-                        >
-                          <label className="flex items-center gap-3 cursor-pointer flex-1 min-w-0">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => toggleServicio(s.referencia)}
-                              className="w-4 h-4 text-rose-600 rounded border-slate-300 focus:ring-rose-500 shrink-0"
-                            />
-                            <Gavel className="w-4 h-4 text-rose-500 shrink-0" />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <p className="font-semibold text-sm text-slate-800">{s.descripcion}</p>
-                                {metaM?.monto_mmv > 0 && (
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                                    {metaM.monto_mmv} TCMV-BCV
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-xs text-slate-500">
-                                {s.referencia} • {s.fecha}{metaM?.articulo ? ` • ${metaM.articulo}` : ''}
-                              </p>
-                            </div>
-                          </label>
-                          <div className="flex items-center gap-2.5 shrink-0">
-                            <span className="font-bold text-rose-700 whitespace-nowrap">
-                              Bs. {formatBs(getServicioMonto(s))}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const masterKey = window.prompt(
-                                  `Para eliminar la multa ${s.referencia} (${foundUser?.Contribuyente || s.contribuyente}), ingrese la Clave Master:`
-                                );
-                                if (masterKey === null) return;
-                                if (masterKey.trim() !== 'Omar..') {
-                                  alert('Clave master incorrecta. No autorizado para eliminar multas.');
-                                  return;
-                                }
-                                const notaMotivo = window.prompt(
-                                  `Ingrese la NOTA / MOTIVO de eliminación (obligatorio).\nEjemplo: "Eliminada la multa de ${foundUser?.Contribuyente || s.contribuyente}, usuario pagó a las 10:02 antes que se implementaran las multas":`
-                                );
-                                if (notaMotivo === null) return;
-                                const notaTrim = notaMotivo.trim();
-                                if (notaTrim.length < 4) {
-                                  alert('Debe escribir una nota o motivo válido para eliminar la multa.');
-                                  return;
-                                }
-                                const cajero = (typeof window !== 'undefined' ? localStorage.getItem('adminUser') : null) || 'Cajero';
-                                const fechaElim = new Date().toISOString();
-                                const nuevasNotas = {
-                                  ...metaM,
-                                  motivo_eliminacion: notaTrim,
-                                  eliminado_por: cajero,
-                                  fecha_eliminacion: fechaElim,
-                                  autorizado_por: 'Clave Master',
-                                };
-                                const { error } = await supabase
-                                  .from('servicios_especiales')
-                                  .update({
-                                    estado: 'Anulado',
-                                    notas: JSON.stringify(nuevasNotas),
-                                  })
-                                  .eq('id', s.id);
-                                if (error) {
-                                  alert('Error eliminando multa: ' + error.message);
-                                  return;
-                                }
-                                setServiciosEsp((prev) => prev.filter((x) => x.id !== s.id));
-                                setSelectedServicios((prev) => prev.filter((r) => r !== s.referencia));
-                                setMultasEliminadas((prev) => [
-                                  { ...s, estado: 'Anulado', notas: JSON.stringify(nuevasNotas) },
-                                  ...prev.filter((x) => x.id !== s.id),
-                                ]);
-                                try {
-                                  await logAudit('ELIMINAR_MULTA_CAJA', {
-                                    cajero,
-                                    autorizado_por: 'Clave Master',
-                                    motivo_eliminacion: notaTrim,
-                                    referencia: s.referencia,
-                                    identidad: foundUser?.Identidad || s.identidad,
-                                    contribuyente: foundUser?.Contribuyente || s.contribuyente,
-                                    monto: getServicioMonto(s),
-                                  });
-                                } catch {}
-                                alert(`Multa ${s.referencia} eliminada.\nNota guardada: "${notaTrim}"`);
-                              }}
-                              className="px-2 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 text-xs font-bold inline-flex items-center gap-1 transition-colors"
-                              title="Eliminar esta multa"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" /> Eliminar
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Historial visible de Multas Eliminadas/Anuladas con su nota de justificación */}
-            {multasEliminadas.length > 0 && (
-              <div className="bg-amber-50/80 rounded-lg border border-amber-200 p-3 space-y-1.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                  Historial de Multas Eliminadas ({multasEliminadas.length})
-                </div>
-                {multasEliminadas.map((m: any) => {
-                  let metaE: any = {};
-                  try { metaE = typeof m.notas === 'string' ? JSON.parse(m.notas) : (m.notas || {}); } catch {}
-                  const fechaE = metaE.fecha_eliminacion
-                    ? new Date(metaE.fecha_eliminacion).toLocaleString('es-VE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-                    : (m.fecha || '');
-                  return (
-                    <div key={m.id || m.referencia} className="bg-white/90 border border-amber-200/80 rounded-md px-3 py-2 text-xs text-slate-700">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <span className="font-mono font-bold text-rose-700 line-through">{m.referencia}</span>
-                        <span className="text-[10px] text-slate-500">
-                          Eliminada por <strong>{metaE.eliminado_por || 'Admin'}</strong>{fechaE ? ` · ${fechaE}` : ''}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-amber-950 font-medium">
-                        <span className="font-bold text-amber-800">Nota:</span> {metaE.motivo_eliminacion || 'Sin nota registrada'}
-                      </p>
-                    </div>
-                  );
-                })}
               </div>
             )}
 
