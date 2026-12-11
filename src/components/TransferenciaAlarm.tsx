@@ -184,11 +184,10 @@ export default function TransferenciaAlarm() {
         { event: '*', schema: 'public', table: 'pagos_reportados' },
         (payload) => {
           const pago = payload.new as any;
-          // Filtrar solo transferencias aprobadas
-          if (
-            pago.tipo === 'Transferencia' &&
-            pago.estado === 'Aprobado'
-          ) {
+          if (!pago) return;
+          const esTransf = String(pago.tipo || '').toLowerCase().includes('transferencia');
+          const esConciliado = pago.estado === 'Aprobado' || pago.estado === 'Con Diferencia';
+          if (esTransf && esConciliado) {
             triggerAlarm({
               id: String(pago.id || Date.now()),
               identidad: pago.identidad || '---',
@@ -207,37 +206,61 @@ export default function TransferenciaAlarm() {
     return () => { supabase.removeChannel(channel); };
   }, [triggerAlarm]);
 
-  // ── Polling fallback cada 30s por si Realtime falla ──
+  // ── Polling confiable cada 15s por IDs recién conciliados (funciona aunque created_at sea de días anteriores) ──
   useEffect(() => {
-    const poll = async () => {
-      try {
-        const { data } = await supabase
-          .from('pagos_reportados')
-          .select('id, identidad, monto, banco, referencia, created_at')
-          .eq('tipo', 'Transferencia')
-          .eq('estado', 'Aprobado')
-          .gt('created_at', lastCheckRef.current)
-          .order('created_at', { ascending: false })
-          .limit(5);
+    let seeded = false;
+    let cancelled = false;
 
-        if (data && data.length > 0) {
-          lastCheckRef.current = new Date().toISOString();
-          data.forEach((pago: any) => {
+    const fetchRecentApproved = async () => {
+      const sinceIso = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+      const { data } = await supabase
+        .from('pagos_reportados')
+        .select('id, identidad, monto, banco, referencia, tipo, estado, created_at')
+        .in('estado', ['Aprobado', 'Con Diferencia'])
+        .gte('created_at', sinceIso);
+      return (data || []).filter((p: any) =>
+        String(p.tipo || '').toLowerCase().includes('transferencia')
+      );
+    };
+
+    const seedInitial = async () => {
+      try {
+        const rows = await fetchRecentApproved();
+        if (cancelled) return;
+        rows.forEach((p: any) => seenIds.current.add(String(p.id)));
+        seeded = true;
+      } catch {
+        seeded = true;
+      }
+    };
+
+    const poll = async () => {
+      if (!seeded || cancelled) return;
+      try {
+        const rows = await fetchRecentApproved();
+        if (cancelled) return;
+        rows.forEach((pago: any) => {
+          const pid = String(pago.id);
+          if (!seenIds.current.has(pid)) {
             triggerAlarm({
-              id: String(pago.id),
+              id: pid,
               identidad: pago.identidad || '---',
               monto: pago.monto || '0',
               banco: pago.banco || 'Transferencia',
               referencia: pago.referencia || '---',
               created_at: pago.created_at || new Date().toISOString(),
             });
-          });
-        }
-      } catch (e) {}
+          }
+        });
+      } catch {}
     };
 
-    const interval = setInterval(poll, 30000);
-    return () => clearInterval(interval);
+    seedInitial();
+    const interval = setInterval(poll, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [triggerAlarm]);
 
   // ── UI ──
