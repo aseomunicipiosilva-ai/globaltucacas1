@@ -858,21 +858,46 @@ export default function CajaPage() {
         setMultasEliminadas([]);
       }
 
-      // Verificar si este contribuyente tiene llamada registrada de Call Center para mostrar aviso de meta
+      // Verificar si este contribuyente tiene operador asignado en Call Center (asignaciones o llamada CALL-)
       try {
-        const { data: callRows } = await supabase
-          .from('servicios_especiales')
-          .select('creado_por, fecha, notas, created_at')
-          .in('identidad', idVariants)
-          .ilike('referencia', 'CALL-%')
-          .order('created_at', { ascending: false })
-          .limit(1);
-        if (callRows && callRows.length > 0 && callRows[0].creado_por) {
-          let notasCall: any = {};
-          try { notasCall = typeof callRows[0].notas === 'string' ? JSON.parse(callRows[0].notas) : (callRows[0].notas || {}); } catch {}
+        const [{ data: callRows }, { data: ccCfgRow }] = await Promise.all([
+          supabase
+            .from('servicios_especiales')
+            .select('creado_por, fecha, notas, created_at')
+            .in('identidad', idVariants)
+            .ilike('referencia', 'CALL-%')
+            .order('created_at', { ascending: false })
+            .limit(1),
+          supabase
+            .from('sistema_config')
+            .select('valor')
+            .eq('id', 'call_center_config')
+            .maybeSingle(),
+        ]);
+
+        let operadorAsignado = '';
+        if (ccCfgRow?.valor) {
+          try {
+            const parsedCC = typeof ccCfgRow.valor === 'string' ? JSON.parse(ccCfgRow.valor) : ccCfgRow.valor;
+            const asignaciones: Record<string, string> = parsedCC?.asignaciones || {};
+            const normIdCC = (s: string) => String(s || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+            const targetNorm = normIdCC(user.Identidad || identidadClean);
+            const hitEntry = Object.entries(asignaciones).find(([idKey]) => normIdCC(idKey) === targetNorm);
+            if (hitEntry && hitEntry[1]) operadorAsignado = String(hitEntry[1]).trim();
+          } catch {}
+        }
+
+        const callRow = callRows && callRows.length > 0 ? callRows[0] : null;
+        let notasCall: any = {};
+        if (callRow?.notas) {
+          try { notasCall = typeof callRow.notas === 'string' ? JSON.parse(callRow.notas) : (callRow.notas || {}); } catch {}
+        }
+
+        const operadorFinal = operadorAsignado || callRow?.creado_por || '';
+        if (operadorFinal) {
           setCallCenterOperador({
-            usuario: callRows[0].creado_por,
-            fecha: callRows[0].fecha || '',
+            usuario: operadorFinal,
+            fecha: callRow?.fecha || '',
             meses: notasCall.meses_a_pagar || undefined,
           });
         } else {
@@ -2461,6 +2486,35 @@ await supabase.from('documentos').insert([{
             {/* Listado de Deudas */}
             <div className="lg:col-span-2 space-y-6">
 
+            {/* Aviso informativo de meta Call Center (visible arriba de todo en Caja) */}
+            {callCenterOperador && (
+              <div className="bg-purple-50 border border-purple-300 rounded-xl px-4 py-3 flex items-center gap-3 text-xs text-purple-900 shadow-xs">
+                <span className="text-lg shrink-0">📞</span>
+                <div>
+                  <span className="font-bold">
+                    Este contribuyente está asignado al usuario{' '}
+                    <span className="px-1.5 py-0.5 rounded bg-purple-200/80 text-purple-950 font-mono font-black">
+                      {callCenterOperador.usuario}
+                    </span>{' '}
+                    del Call Center (el pago se abonará a su meta).
+                  </span>
+                  {callCenterOperador.meses ? (
+                    <span className="block text-[11px] text-purple-700 mt-0.5">
+                      Gestión registrada el {callCenterOperador.fecha} • Compromiso acordado: {callCenterOperador.meses} mes(es).
+                    </span>
+                  ) : callCenterOperador.fecha ? (
+                    <span className="block text-[11px] text-purple-700 mt-0.5">
+                      Llamada registrada el {callCenterOperador.fecha}.
+                    </span>
+                  ) : (
+                    <span className="block text-[11px] text-purple-700 mt-0.5">
+                      Asignado en cartera activa de Call Center.
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Multas y Sanciones Pendientes (Ordenanza) visibles primero en Caja */}
             {(() => {
               const multasPend = serviciosEsp.filter((s) => s.tipo === 'multa' || String(s.referencia || '').toUpperCase().startsWith('MULTA-'));
@@ -2893,31 +2947,6 @@ await supabase.from('documentos').insert([{
                       <span className="font-bold text-green-700">Bs. {formatBs(getServicioMonto(s))}</span>
                     </label>
                   ))}
-                </div>
-              </div>
-            )}
-
-            {/* Aviso informativo de meta Call Center (solo informativo, sin alterar el cobro) */}
-            {callCenterOperador && (
-              <div className="bg-purple-50 border border-purple-300 rounded-xl px-4 py-3 flex items-center gap-3 text-xs text-purple-900 shadow-xs">
-                <span className="text-lg shrink-0">📞</span>
-                <div>
-                  <span className="font-bold">
-                    Este pago será abonado para la meta del usuario{' '}
-                    <span className="px-1.5 py-0.5 rounded bg-purple-200/80 text-purple-950 font-mono font-black">
-                      {callCenterOperador.usuario}
-                    </span>{' '}
-                    del Call Center.
-                  </span>
-                  {callCenterOperador.meses ? (
-                    <span className="block text-[11px] text-purple-700 mt-0.5">
-                      Gestión registrada el {callCenterOperador.fecha} • Compromiso acordado: {callCenterOperador.meses} mes(es).
-                    </span>
-                  ) : (
-                    <span className="block text-[11px] text-purple-700 mt-0.5">
-                      Llamada registrada el {callCenterOperador.fecha}.
-                    </span>
-                  )}
                 </div>
               </div>
             )}
