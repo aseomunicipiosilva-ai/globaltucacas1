@@ -68,41 +68,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       setIsLoading(true);
       
-      // Fetch recibos con paginación para superar el límite de 1000
-      let allFacturas: any[] = [];
-      let fetchMore = true;
-      let from = 0;
-      let step = 999;
-      while (fetchMore) {
-        const { data: chunk } = await supabase.from('facturas').select('*')
-          .in('estado', ['Pendiente', 'Abonado', 'Por Verificar']) // Solo recibos activas - excluye Pagado/Anulado/Reversado
-          .range(from, from + step);
-        if (chunk && chunk.length > 0) {
-          allFacturas = [...allFacturas, ...chunk];
+      // Ejecutar paginaciones y tablas en PARALELO + filtrar sistema_config solo a las 3 claves que usa AppContext (evita descargar fotos base64 de jornadas)
+      const fetchAllFacturas = async () => {
+        let all: any[] = [];
+        let from = 0;
+        const step = 999;
+        while (true) {
+          const { data: chunk } = await supabase
+            .from('facturas')
+            .select('id, referencia, contribuyente, identidad, monto, emision, vencimiento, estado, created_at')
+            .in('estado', ['Pendiente', 'Abonado', 'Por Verificar'])
+            .range(from, from + step);
+          if (!chunk || chunk.length === 0) break;
+          all = all.concat(chunk);
+          if (chunk.length <= step) break;
           from += step + 1;
-        } else {
-          fetchMore = false;
         }
-      }
+        return all;
+      };
 
-      let allInmuebles: any[] = [];
-      let fetchMoreInm = true;
-      let fromInm = 0;
-      let stepInm = 999;
-      while (fetchMoreInm) {
-        const { data: chunk } = await supabase.from('inmuebles').select('*')
-          .order('id', { ascending: true })
-          .range(fromInm, fromInm + stepInm);
-        if (chunk && chunk.length > 0) {
-          allInmuebles = [...allInmuebles, ...chunk];
-          fromInm += stepInm + 1;
-        } else {
-          fetchMoreInm = false;
+      const fetchAllInmuebles = async () => {
+        let all: any[] = [];
+        let from = 0;
+        const step = 999;
+        while (true) {
+          const { data: chunk } = await supabase
+            .from('inmuebles')
+            .select('*')
+            .order('id', { ascending: true })
+            .range(from, from + step);
+          if (!chunk || chunk.length === 0) break;
+          all = all.concat(chunk);
+          if (chunk.length <= step) break;
+          from += step + 1;
         }
-      }
+        return all;
+      };
 
       const [
-        { data: dbInmuebles },
+        allFacturas,
+        allInmuebles,
         { data: dbPreRegistros },
         { data: dbDocumentos },
         { data: dbCertificados },
@@ -114,18 +119,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
         { data: dbConfig },
         apiBcv
       ] = await Promise.all([
-        Promise.resolve({ data: allInmuebles }),
-        supabase.from('pre_registros').select('*').order('created_at', { ascending: false }).limit(5000),
-        supabase.from('documentos').select('*'),
-        supabase.from('certificados').select('*'),
+        fetchAllFacturas(),
+        fetchAllInmuebles(),
+        supabase.from('pre_registros').select('*').order('created_at', { ascending: false }).limit(1500),
+        supabase.from('documentos').select('*').limit(500),
+        supabase.from('certificados').select('*').limit(500),
         supabase.from('condominios').select('*'),
-        supabase.from('reclamos').select('*'),
+        supabase.from('reclamos').select('*').limit(500),
         supabase.from('convenios').select('*'),
-        supabase.from('pre_liquidaciones').select('*'),
+        supabase.from('pre_liquidaciones').select('*').limit(500),
         supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200),
-        supabase.from('sistema_config').select('*'),
+        supabase.from('sistema_config').select('*').in('id', ['tarifas_ordenanza', 'tasa_bcv_manual', 'tasa_bcv_semanal']),
         fetch(`/api/bcv?t=${Date.now()}`, { cache: 'no-store' }).then(res => res.json()).catch(() => ({ tcmmv: 0 }))
       ]);
+      const dbInmuebles = allInmuebles;
 
       let manualTcmmv = 0;
       if (dbConfig && dbConfig.length > 0) {
@@ -169,9 +176,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       setTcmmv(currentTcmmv);
       
-      // Let's just fetch it normally since I can't guarantee arguments:
-      const { data: fetchAuditLogs } = await supabase.from('audit_logs').select('*').order('created_at', { ascending: false });
-      setAuditLogs(fetchAuditLogs || []);
+      // Reutilizar dbAuditLogs ya cargado en el Promise.all paralelo (evita segunda consulta completa a audit_logs)
+      setAuditLogs(dbAuditLogs || []);
 
       if (dbInmuebles) {
         const mappedInmuebles = dbInmuebles.map((row: any) => ({
