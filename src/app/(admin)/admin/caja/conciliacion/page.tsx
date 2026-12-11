@@ -692,13 +692,14 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
       // Rechazado: devolver los recibos a Pendiente y restaurar saldo a favor usado si existía
       if (estatus === 'Rechazado') {
         if (recibos.length > 0) {
-          await supabase.from('facturas').update({ estado: 'Pendiente' }).in('referencia', recibos);
+          // Nunca revertir a Pendiente una factura que ya fue marcada Pagado por otro pago aprobado
+          await supabase.from('facturas').update({ estado: 'Pendiente' }).in('referencia', recibos).neq('estado', 'Pagado');
         }
         if (det.cuotas && det.cuotas.length > 0) {
-          await supabase.from('convenios_cuotas').update({ estado: 'Pendiente' }).in('id', det.cuotas.map((c: any) => typeof c === 'object' ? c.id : c));
+          await supabase.from('convenios_cuotas').update({ estado: 'Pendiente' }).in('id', det.cuotas.map((c: any) => typeof c === 'object' ? c.id : c)).neq('estado', 'Pagado');
         }
         if (det.servicios && det.servicios.length > 0) {
-          await supabase.from('servicios_especiales').update({ estado: 'Pendiente' }).in('referencia', det.servicios.map((s: any) => typeof s === 'string' ? s : s.referencia));
+          await supabase.from('servicios_especiales').update({ estado: 'Pendiente' }).in('referencia', det.servicios.map((s: any) => typeof s === 'string' ? s : s.referencia)).neq('estado', 'Pagado');
         }
 
         // Restaurar saldo a favor usado al rechazar el pago (evitando duplicados con bandera saldo_usado_reversado)
