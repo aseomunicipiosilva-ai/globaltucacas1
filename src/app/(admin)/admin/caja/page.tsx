@@ -292,16 +292,14 @@ export default function CajaPage() {
   const getReciboMonto = (r: any) => {
     let baseMonto = getReciboBaseBruto(r);
 
-    // Descontar abonos ya aprobados (en orden FIFO) solo si el recibo aún no fue rebajado a 'Abonado'
-    const totalAbonado = r.estado === 'Abonado' ? 0 : getMontoAsignadoFIFO(pagosAprobados, r.referencia);
-
-    if (totalAbonado > 0) {
-      baseMonto = Math.max(0, baseMonto - totalAbonado);
-    } else if (r.estado === 'Abonado') {
+    // Los pagos Aprobados ya fueron aplicados directamente sobre la tabla facturas
+    // (marcando meses anteriores como Pagado y rebajando el mes parcial a Abonado).
+    // No debemos volver a descontar pagosAprobados sobre facturas Pendiente porque las pondría en 0 falsamente.
+    if (r.estado === 'Abonado') {
       baseMonto = parseFloat(String(r.monto || '0').replace(/[^\d.]/g, '')) || 0;
     }
 
-    // Descontar pagos pendientes de verificación (en orden FIFO)
+    // Descontar únicamente pagos pendientes de verificación (Por Verificar, en orden FIFO)
     const montoPendiente = getMontoAsignadoFIFO(pagosPendientes, r.referencia);
 
     return String(Math.max(0, baseMonto - montoPendiente).toFixed(2));
@@ -338,9 +336,8 @@ export default function CajaPage() {
       if (monthlyMMV > 0) originalMonto = monthlyMMV * tasaActual;
     }
 
-    const totalAbonado = r.estado === 'Abonado' ? 0 : getMontoAsignadoFIFO(pagosAprobados, r.referencia);
-    const esAbono = totalAbonado > 0 || r.estado === 'Abonado';
-    const montoAbonado = totalAbonado > 0 ? totalAbonado : Math.max(0, originalMonto - (parseFloat(String(r.monto || '0').replace(/[^\d.]/g, '')) || 0));
+    const esAbono = r.estado === 'Abonado';
+    const montoAbonado = esAbono ? Math.max(0, originalMonto - (parseFloat(String(r.monto || '0').replace(/[^\d.]/g, '')) || 0)) : 0;
     const restante = parseFloat(getReciboMonto(r));
 
     return { esAbono, originalMonto, montoAbonado, restante };
