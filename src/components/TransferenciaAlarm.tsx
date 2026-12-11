@@ -10,6 +10,8 @@ const supabase = createClient(
 
 interface Alerta {
   id: string;
+  key?: string;
+  estado?: string;
   identidad: string;
   monto: string;
   banco: string;
@@ -140,9 +142,15 @@ export default function TransferenciaAlarm() {
       const montoFmt = alerta
         ? Number(alerta.monto).toLocaleString('es-VE', { minimumFractionDigits: 2 })
         : '';
+      const tituloVoz =
+        alerta?.estado === 'Por Verificar'
+          ? 'Nueva transferencia por conciliar'
+          : alerta?.estado === 'Rechazado'
+          ? 'Transferencia rechazada'
+          : 'Transferencia aprobada';
       const mensaje = alerta
-        ? `Atención. Transferencia aprobada. Contribuyente: ${alerta.identidad}. Monto: ${montoFmt} bolívares.`
-        : 'Atención. Transferencia aprobada.';
+        ? `Atención. ${tituloVoz}. Contribuyente: ${alerta.identidad}. Monto: ${montoFmt} bolívares.`
+        : 'Atención. Alerta de conciliación activa.';
       setTimeout(() => speakAlert(mensaje), 1300);
     } catch (e) {
       console.warn('Error reproduciendo alarma:', e);
@@ -150,10 +158,11 @@ export default function TransferenciaAlarm() {
   }, [silenced, speakAlert]);
 
   const triggerAlarm = useCallback((pago: Alerta) => {
-    if (seenIds.current.has(pago.id)) return;
-    seenIds.current.add(pago.id);
+    const dedupKey = pago.key || `${pago.id}:${pago.estado || 'Aprobado'}`;
+    if (seenIds.current.has(dedupKey)) return;
+    seenIds.current.add(dedupKey);
 
-    setAlertas(prev => [pago, ...prev].slice(0, 15));
+    setAlertas(prev => [{ ...pago, key: dedupKey }, ...prev].slice(0, 15));
     setVisible(true);
     setPulsing(true);
     setTimeout(() => setPulsing(false), 3000);
@@ -162,6 +171,11 @@ export default function TransferenciaAlarm() {
     if (alarmInterval.current) clearInterval(alarmInterval.current);
     alarmInterval.current = setInterval(() => playAlarm(pago), 8000);
   }, [playAlarm]);
+
+  const triggerAlarmRef = useRef(triggerAlarm);
+  useEffect(() => {
+    triggerAlarmRef.current = triggerAlarm;
+  }, [triggerAlarm]);
 
   const stopAlarm = useCallback(() => {
     if (alarmInterval.current) {
@@ -186,10 +200,17 @@ export default function TransferenciaAlarm() {
           const pago = payload.new as any;
           if (!pago) return;
           const esTransf = String(pago.tipo || '').toLowerCase().includes('transferencia');
-          const esConciliado = pago.estado === 'Aprobado' || pago.estado === 'Con Diferencia';
-          if (esTransf && esConciliado) {
-            triggerAlarm({
+          const estado = String(pago.estado || '');
+          const esAlertable =
+            estado === 'Por Verificar' ||
+            estado === 'Aprobado' ||
+            estado === 'Con Diferencia' ||
+            estado === 'Rechazado';
+          if (esTransf && esAlertable) {
+            triggerAlarmRef.current({
               id: String(pago.id || Date.now()),
+              key: `${pago.id}:${estado}`,
+              estado,
               identidad: pago.identidad || '---',
               monto: pago.monto || '0',
               banco: pago.banco || 'Transferencia',
@@ -204,19 +225,19 @@ export default function TransferenciaAlarm() {
       });
 
     return () => { supabase.removeChannel(channel); };
-  }, [triggerAlarm]);
+  }, []);
 
-  // ── Polling confiable cada 15s por IDs recién conciliados (funciona aunque created_at sea de días anteriores) ──
+  // ── Polling confiable cada 15s por ID:estado (detecta nuevas Por Verificar y recién conciliadas) ──
   useEffect(() => {
     let seeded = false;
     let cancelled = false;
 
-    const fetchRecentApproved = async () => {
+    const fetchRecentTransf = async () => {
       const sinceIso = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
       const { data } = await supabase
         .from('pagos_reportados')
         .select('id, identidad, monto, banco, referencia, tipo, estado, created_at')
-        .in('estado', ['Aprobado', 'Con Diferencia'])
+        .in('estado', ['Por Verificar', 'Aprobado', 'Con Diferencia', 'Rechazado'])
         .gte('created_at', sinceIso);
       return (data || []).filter((p: any) =>
         String(p.tipo || '').toLowerCase().includes('transferencia')
@@ -225,9 +246,9 @@ export default function TransferenciaAlarm() {
 
     const seedInitial = async () => {
       try {
-        const rows = await fetchRecentApproved();
+        const rows = await fetchRecentTransf();
         if (cancelled) return;
-        rows.forEach((p: any) => seenIds.current.add(String(p.id)));
+        rows.forEach((p: any) => seenIds.current.add(`${p.id}:${p.estado}`));
         seeded = true;
       } catch {
         seeded = true;
@@ -237,13 +258,16 @@ export default function TransferenciaAlarm() {
     const poll = async () => {
       if (!seeded || cancelled) return;
       try {
-        const rows = await fetchRecentApproved();
+        const rows = await fetchRecentTransf();
         if (cancelled) return;
         rows.forEach((pago: any) => {
-          const pid = String(pago.id);
-          if (!seenIds.current.has(pid)) {
-            triggerAlarm({
-              id: pid,
+          const estado = String(pago.estado || '');
+          const key = `${pago.id}:${estado}`;
+          if (!seenIds.current.has(key)) {
+            triggerAlarmRef.current({
+              id: String(pago.id),
+              key,
+              estado,
               identidad: pago.identidad || '---',
               monto: pago.monto || '0',
               banco: pago.banco || 'Transferencia',
@@ -261,7 +285,7 @@ export default function TransferenciaAlarm() {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [triggerAlarm]);
+  }, []);
 
   // ── UI ──
   return (
@@ -346,8 +370,20 @@ export default function TransferenciaAlarm() {
                 <BellRing className="w-5 h-5 text-white animate-bounce" />
               </div>
               <div className="flex-1">
-                <div className="font-black text-white text-sm">✅ TRANSFERENCIA APROBADA</div>
-                <div className="text-orange-100 text-[11px]">La transferencia ha sido conciliada con éxito</div>
+                <div className="font-black text-white text-sm">
+                  {alertas[0]?.estado === 'Por Verificar'
+                    ? '🔔 NUEVA TRANSFERENCIA POR CONCILIAR'
+                    : alertas[0]?.estado === 'Rechazado'
+                    ? '❌ TRANSFERENCIA RECHAZADA'
+                    : '✅ TRANSFERENCIA APROBADA'}
+                </div>
+                <div className="text-orange-100 text-[11px]">
+                  {alertas[0]?.estado === 'Por Verificar'
+                    ? 'Hay una nueva transferencia pendiente de conciliación'
+                    : alertas[0]?.estado === 'Rechazado'
+                    ? 'Una transferencia fue rechazada en conciliación'
+                    : 'La transferencia ha sido conciliada con éxito'}
+                </div>
               </div>
               <button onClick={dismiss} className="bg-white/20 hover:bg-white/30 rounded-full p-1.5 transition-colors">
                 <X className="w-4 h-4 text-white" />
