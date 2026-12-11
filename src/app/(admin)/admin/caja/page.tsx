@@ -2506,6 +2506,32 @@ await supabase.from('documentos').insert([{
                               <p className="text-xs text-slate-500">
                                 {s.referencia} • {s.fecha}{metaM?.articulo ? ` • ${metaM.articulo}` : ''}
                               </p>
+                              {(metaM?.monto_mmv > 0 || metaM?.intereses_bs > 0 || metaM?.titulo_infraccion) && (
+                                <div className="mt-1.5 text-[11px] bg-rose-50/70 border border-rose-200/80 rounded px-2 py-1 space-y-0.5 text-slate-700">
+                                  {metaM?.titulo_infraccion && (
+                                    <div>
+                                      <span className="font-bold text-rose-900">Motivo:</span> {metaM.titulo_infraccion}
+                                      {metaM?.categoria ? ` (${metaM.categoria})` : ''}
+                                    </div>
+                                  )}
+                                  {metaM?.monto_mmv > 0 && (
+                                    <div>
+                                      <span className="font-bold text-slate-800">Sanción base:</span> {metaM.monto_mmv} TCMV-BCV
+                                      {metaM?.meses_mora ? ` (${metaM.meses_mora} mes(es) sancionados)` : ''} ={' '}
+                                      <strong>Bs. {formatBs((parseFloat(String(metaM.monto_mmv)) || 0) * ((customBcvRate && !isNaN(parseFloat(customBcvRate))) ? parseFloat(customBcvRate) : (tcmmv || metaM.tasa_bcv || 0)))}</strong>
+                                    </div>
+                                  )}
+                                  {Number(metaM?.intereses_bs || 0) > 0 && (
+                                    <div>
+                                      <span className="font-bold text-amber-900">Intereses moratorios (Art. 84–86, 59.5% anual BCV):</span>{' '}
+                                      <strong className="text-amber-800">Bs. {formatBs(Number(metaM.intereses_bs))}</strong>
+                                    </div>
+                                  )}
+                                  {metaM?.observaciones && (
+                                    <div className="text-[10px] text-slate-600 italic">{metaM.observaciones}</div>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </label>
                           <div className="flex items-center gap-2.5 shrink-0">
