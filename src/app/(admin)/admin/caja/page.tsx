@@ -1,7 +1,7 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import { exportToExcelWithLogos } from '@/lib/excelExport';
-import { TreePine, Search, CreditCard, Landmark, CheckCircle, XCircle, FileText, Handshake, Calendar as CalendarIcon, Wrench, ShieldCheck, ClipboardCheck, FlaskConical, Printer, X, RefreshCw, Trash2, Building2, Gavel, AlertCircle } from 'lucide-react';
+import { TreePine, Search, CreditCard, Landmark, CheckCircle, XCircle, FileText, Handshake, Calendar as CalendarIcon, Wrench, ShieldCheck, ClipboardCheck, FlaskConical, Printer, X, RefreshCw, Trash2, Building2, Gavel, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
 import { useAppContext } from '@/store/AppContext';
 import { supabase } from '@/lib/supabase';
 import { formatBs } from '@/lib/formatCurrency';
@@ -23,6 +23,8 @@ export default function CajaPage() {
   
   // Debt State
   const [recibos, setRecibos] = useState<any[]>([]);
+  const [userInmuebles, setUserInmuebles] = useState<any[]>([]);
+  const [expandedLocales, setExpandedLocales] = useState<Record<string, boolean>>({});
   const [cuotas, setCuotas] = useState<any[]>([]);
   const [pagosPendientes, setPagosPendientes] = useState<any[]>([]); // Pagos multiples en verificacion
   const [pagosAprobados, setPagosAprobados] = useState<any[]>([]);
@@ -486,6 +488,8 @@ export default function CajaPage() {
   const handleSearch = async () => {
     setIsSearching(true);
     setFoundUser(null);
+    setUserInmuebles([]);
+    setExpandedLocales({});
     setSelectedRecibos([]);
     setSelectedCuotas([]);
     setSelectedServicios([]);
@@ -536,13 +540,16 @@ export default function CajaPage() {
       const identidadClean = (user.Identidad || '').replace(/-/g, '').toUpperCase();
       const idVariants = Array.from(new Set([user.Identidad, identidadClean].filter(Boolean)));
 
-      // Obtener saldo_favor_bs fresco desde Supabase (el contexto puede estar desactualizado
-      // si hubo conciliaciones o notas de crédito posteriores a la carga inicial)
+      // Obtener inmuebles y saldo_favor_bs frescos desde Supabase (el contexto puede estar desactualizado
+      // si hubo conciliaciones, notas de crédito o nuevos locales posteriores a la carga inicial)
       const { data: inmFresh } = await supabase
         .from('inmuebles')
-        .select('saldo_favor_bs')
+        .select('*')
         .in('identidad', idVariants);
       
+      setUserInmuebles(inmFresh || []);
+      setExpandedLocales({});
+
       const saldoFavorFresh = (inmFresh || []).reduce(
         (sum: number, i: any) => sum + (parseFloat(i.saldo_favor_bs || '0') || 0), 0
       );
@@ -966,6 +973,112 @@ export default function CajaPage() {
     setTotalBs(total);
   }, [selectedRecibos, selectedCuotas, selectedServicios, selectedTalaPoda, recibos, cuotas, serviciosEsp, talaPoda, customBcvRate, tcmmv]);
 
+  const cleanLocalKey = (s: any) => String(s || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+
+  const localesData = React.useMemo(() => {
+    const rawInms = userInmuebles.length > 0
+      ? userInmuebles
+      : (inmuebles || []).filter((i: any) => {
+          if (!foundUser) return false;
+          const id = (i.identidad || '').replace(/-/g, '').toUpperCase();
+          const fid = (foundUser.Identidad || '').replace(/-/g, '').toUpperCase();
+          return id === fid;
+        });
+
+    // Deduplicar inmuebles por id o por combinación inmueble+cod_cont
+    const seen = new Set<string>();
+    const uniqueInms: any[] = [];
+    rawInms.forEach((i: any) => {
+      const k = i.id ? `id:${i.id}` : `k:${cleanLocalKey(i.inmueble)}|${cleanLocalKey(i.cod_cont)}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        uniqueInms.push(i);
+      }
+    });
+
+    // Contar cod_cont para no cruzar inmuebles que comparten cod_cont
+    const codCountMap = new Map<string, number>();
+    uniqueInms.forEach((i: any) => {
+      const c = cleanLocalKey(i.cod_cont);
+      if (c.length > 2) codCountMap.set(c, (codCountMap.get(c) || 0) + 1);
+    });
+
+    const getInmKey = (i: any, idx: number) => `inm:${i.id || cleanLocalKey(i.inmueble || i.cod_cont) || idx}`;
+
+    const resolveKey = (r: any): string => {
+      const refStr = String(r?.referencia || '');
+      const refClean = cleanLocalKey(refStr);
+
+      // 1. Coincidencia exacta por código de inmueble (ej. I-000649, Local 01, etc.)
+      for (let idx = 0; idx < uniqueInms.length; idx++) {
+        const i = uniqueInms[idx];
+        const inmC = cleanLocalKey(i.inmueble || i.Inmueble);
+        if (inmC.length > 2 && inmC !== 'principal' && refClean.includes(inmC)) {
+          return getInmKey(i, idx);
+        }
+      }
+
+      // 2. Coincidencia por cod_cont único (no compartido entre varios locales)
+      for (let idx = 0; idx < uniqueInms.length; idx++) {
+        const i = uniqueInms[idx];
+        const codC = cleanLocalKey(i.cod_cont);
+        if (codC.length > 2 && (codCountMap.get(codC) || 0) === 1 && refClean.includes(codC)) {
+          return getInmKey(i, idx);
+        }
+      }
+
+      // 3. Extraer código de referencia CM-I-000649-05-2026 si existe
+      const cmMatch = refStr.match(/^CM-([A-Z]+-\d+)-\d{2}-\d{4}/i);
+      if (cmMatch && cmMatch[1]) {
+        const extractedClean = cleanLocalKey(cmMatch[1]);
+        for (let idx = 0; idx < uniqueInms.length; idx++) {
+          const i = uniqueInms[idx];
+          if (cleanLocalKey(i.inmueble || i.Inmueble) === extractedClean || cleanLocalKey(i.cod_cont) === extractedClean) {
+            return getInmKey(i, idx);
+          }
+        }
+        return `ref:${cmMatch[1].toUpperCase()}`;
+      }
+
+      return 'general';
+    };
+
+    const groupsMap = new Map<string, { key: string; title: string; subtitle: string; direccion: string; inmueble: any | null; recibos: any[] }>();
+
+    uniqueInms.forEach((i: any, idx: number) => {
+      const key = getInmKey(i, idx);
+      const title = i.inmueble && String(i.inmueble).trim().toLowerCase() !== 'principal'
+        ? String(i.inmueble).trim()
+        : (i.cod_cont ? `Local ${idx + 1} (${i.cod_cont})` : `Local ${idx + 1}`);
+      const subtitle = [i.tipo, i.actividad_principal].filter(Boolean).join(' · ') || i.clasificacion || '';
+      const direccion = i.direccion || '';
+      groupsMap.set(key, { key, title, subtitle, direccion, inmueble: i, recibos: [] });
+    });
+
+    recibos.forEach((r: any) => {
+      const k = resolveKey(r);
+      if (groupsMap.has(k)) {
+        groupsMap.get(k)!.recibos.push(r);
+      } else if (k === 'general' && uniqueInms.length === 1) {
+        const onlyKey = getInmKey(uniqueInms[0], 0);
+        groupsMap.get(onlyKey)!.recibos.push(r);
+      } else {
+        if (!groupsMap.has(k)) {
+          const label = k.startsWith('ref:') ? k.slice(4) : 'Recibos Generales / Consolidados';
+          groupsMap.set(k, { key: k, title: label, subtitle: '', direccion: '', inmueble: null, recibos: [] });
+        }
+        groupsMap.get(k)!.recibos.push(r);
+      }
+    });
+
+    const groups = Array.from(groupsMap.values());
+    return {
+      groups,
+      isMultiLocal: groups.length > 1,
+      resolveKey,
+    };
+  }, [userInmuebles, inmuebles, foundUser, recibos]);
+
   const toggleRecibo = (ref: string) => {
     const sortedRecibos = [...recibos].sort((a: any, b: any) => {
       // Primero CM- luego RECIB- etc.
@@ -983,27 +1096,21 @@ export default function CajaPage() {
       return;
     }
 
-    if (selectedRecibos.includes(ref)) {
-      // Deselecting: deselect this one and all subsequent ones del MISMO inmueble
-      const currentRef = sortedRecibos[currentIndex];
-      const refParts = (currentRef?.referencia || '').split('-');
-      const inmuebleId = refParts.length >= 3 ? `${refParts[1]}-${refParts[2]}` : null;
+    const currentRef = sortedRecibos[currentIndex];
+    const currentGroupKey = localesData.isMultiLocal ? localesData.resolveKey(currentRef) : null;
 
-      const toRemove = inmuebleId
-        ? sortedRecibos.slice(currentIndex).filter(r => (r.referencia || '').includes(inmuebleId)).map(r => r.referencia)
+    if (selectedRecibos.includes(ref)) {
+      // Deselecting: deselect this one and all subsequent ones del MISMO local/inmueble
+      const toRemove = currentGroupKey
+        ? sortedRecibos.slice(currentIndex).filter(r => localesData.resolveKey(r) === currentGroupKey).map(r => r.referencia)
         : sortedRecibos.slice(currentIndex).map(r => r.referencia);
       setSelectedRecibos(selectedRecibos.filter(r => !toRemove.includes(r)));
     } else {
-      // Selecting: verificar orden SOLO dentro del mismo inmueble
-      const currentRef = sortedRecibos[currentIndex];
-      const refParts = (currentRef?.referencia || '').split('-');
-      const inmuebleId = refParts.length >= 3 ? `${refParts[1]}-${refParts[2]}` : null;
-
-      if (inmuebleId) {
-        // Solo verificar facturas anteriores del MISMO inmueble
+      // Selecting: verificar orden SOLO dentro del mismo local/inmueble
+      if (currentGroupKey) {
         const previousSameInmueble = sortedRecibos
           .slice(0, currentIndex)
-          .filter(r => (r.referencia || '').includes(inmuebleId))
+          .filter(r => localesData.resolveKey(r) === currentGroupKey)
           .map(r => r.referencia);
         const missingPrevious = previousSameInmueble.some(pr => !selectedRecibos.includes(pr) && !isItemPending(pr));
 
@@ -2700,71 +2807,110 @@ await supabase.from('documentos').insert([{
             )}
 
             <div className="bg-white rounded-lg shadow-sm border border-slate-200 overflow-hidden">
-              <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2">
                   <FileText className="w-5 h-5 text-slate-600" />
                   <h3 className="font-bold text-slate-800">Recibos de Aseo Mensual</h3>
-                  <span className="text-xs text-slate-500 font-medium">({recibos.length} pendiente{recibos.length !== 1 ? 's' : ''})</span>
+                  <span className="text-xs text-slate-500 font-medium">
+                    {localesData.isMultiLocal
+                      ? `(${localesData.groups.length} inmuebles · ${recibos.length} pendiente${recibos.length !== 1 ? 's' : ''})`
+                      : `(${recibos.length} pendiente${recibos.length !== 1 ? 's' : ''})`}
+                  </span>
                 </div>
-                {recibos.length > 1 && (
+                {recibos.length > 0 && (
                   <div className="flex items-center gap-2 flex-wrap">
-                    <label className="flex items-center gap-1 cursor-pointer text-[10px] font-bold bg-emerald-100 text-emerald-700 hover:bg-emerald-200 px-2 py-1 rounded border border-emerald-200 transition-colors">
-                      <input 
-                        type="checkbox" 
-                        checked={
-                          (() => {
-                            const firstPendingIdx = recibos.findIndex((r: any) => isItemPending(r.referencia));
-                            const maxSelectable = firstPendingIdx === -1 ? recibos.length : firstPendingIdx;
-                            return selectedRecibos.length > 0 && selectedRecibos.length === maxSelectable;
-                          })()
-                        } 
-                        onChange={(e) => {
-                          const firstPendingIdx = recibos.findIndex((r: any) => isItemPending(r.referencia));
-                          const maxSelectable = firstPendingIdx === -1 ? recibos.length : firstPendingIdx;
-                          if (e.target.checked) setSelectedRecibos(recibos.slice(0, maxSelectable).map((r: any) => r.referencia));
-                          else setSelectedRecibos([]);
-                        }} 
-                        className="w-3 h-3 text-emerald-600 rounded border-emerald-300 focus:ring-emerald-500"
-                      />
-                      Seleccionar deuda completa
-                    </label>
-                    <button
-                      onClick={() => setSelectedRecibos([])}
-                      className="text-[10px] font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 px-2 py-1 rounded border border-slate-200 transition-colors"
-                    >
-                      Limpiar
-                    </button>
-                    <div className="flex items-center gap-1">
-                      <span className="text-[10px] text-slate-500 font-semibold">Pagar</span>
-                      <select
-                        className="text-[10px] border border-slate-300 rounded px-1 py-0.5 focus:ring-1 focus:ring-emerald-500 outline-none"
-                        onChange={(e) => {
-                          const n = parseInt(e.target.value);
-                          const firstPendingIdx = recibos.findIndex((r: any) => isItemPending(r.referencia));
-                          const maxSelectable = firstPendingIdx === -1 ? recibos.length : firstPendingIdx;
-                          if (!isNaN(n) && n > 0) setSelectedRecibos(recibos.slice(0, Math.min(n, maxSelectable)).map((r: any) => r.referencia));
-                          else if (e.target.value === '') setSelectedRecibos([]);
+                    {localesData.isMultiLocal && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allExpanded = localesData.groups.every(g => !!expandedLocales[g.key]);
+                          const next: Record<string, boolean> = {};
+                          localesData.groups.forEach(g => { next[g.key] = !allExpanded; });
+                          setExpandedLocales(next);
                         }}
-                        defaultValue=""
+                        className="text-[10px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-2 py-1 rounded border border-indigo-200 transition-colors"
                       >
-                        <option value="">N meses</option>
-                        {Array.from({ length: recibos.findIndex((r: any) => isItemPending(r.referencia)) === -1 ? recibos.length : recibos.findIndex((r: any) => isItemPending(r.referencia)) }, (_, i) => i + 1).map(n => (
-                          <option key={n} value={n}>{n} {n === 1 ? 'mes' : 'meses'}</option>
-                        ))}
-                      </select>
-                    </div>
+                        {localesData.groups.every(g => !!expandedLocales[g.key]) ? 'Colapsar todos' : 'Expandir todos'}
+                      </button>
+                    )}
+                    {recibos.length > 1 && (
+                      <>
+                        <label className="flex items-center gap-1 cursor-pointer text-[10px] font-bold bg-emerald-100 text-emerald-700 hover:bg-emerald-200 px-2 py-1 rounded border border-emerald-200 transition-colors">
+                          <input 
+                            type="checkbox" 
+                            checked={
+                              (() => {
+                                const allSelectable = localesData.isMultiLocal
+                                  ? localesData.groups.flatMap(g => {
+                                      const fp = g.recibos.findIndex((r: any) => isItemPending(r.referencia));
+                                      return (fp === -1 ? g.recibos : g.recibos.slice(0, fp)).map((r: any) => r.referencia);
+                                    })
+                                  : (() => {
+                                      const firstPendingIdx = recibos.findIndex((r: any) => isItemPending(r.referencia));
+                                      const maxSelectable = firstPendingIdx === -1 ? recibos.length : firstPendingIdx;
+                                      return recibos.slice(0, maxSelectable).map((r: any) => r.referencia);
+                                    })();
+                                return allSelectable.length > 0 && allSelectable.every(ref => selectedRecibos.includes(ref));
+                              })()
+                            } 
+                            onChange={(e) => {
+                              const allSelectable = localesData.isMultiLocal
+                                ? localesData.groups.flatMap(g => {
+                                    const fp = g.recibos.findIndex((r: any) => isItemPending(r.referencia));
+                                    return (fp === -1 ? g.recibos : g.recibos.slice(0, fp)).map((r: any) => r.referencia);
+                                  })
+                                : (() => {
+                                    const firstPendingIdx = recibos.findIndex((r: any) => isItemPending(r.referencia));
+                                    const maxSelectable = firstPendingIdx === -1 ? recibos.length : firstPendingIdx;
+                                    return recibos.slice(0, maxSelectable).map((r: any) => r.referencia);
+                                  })();
+                              if (e.target.checked) setSelectedRecibos(allSelectable);
+                              else setSelectedRecibos([]);
+                            }} 
+                            className="w-3 h-3 text-emerald-600 rounded border-emerald-300 focus:ring-emerald-500"
+                          />
+                          Seleccionar deuda completa
+                        </label>
+                        <button
+                          onClick={() => setSelectedRecibos([])}
+                          className="text-[10px] font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 px-2 py-1 rounded border border-slate-200 transition-colors"
+                        >
+                          Limpiar
+                        </button>
+                        {!localesData.isMultiLocal && (
+                          <div className="flex items-center gap-1">
+                            <span className="text-[10px] text-slate-500 font-semibold">Pagar</span>
+                            <select
+                              className="text-[10px] border border-slate-300 rounded px-1 py-0.5 focus:ring-1 focus:ring-emerald-500 outline-none"
+                              onChange={(e) => {
+                                const n = parseInt(e.target.value);
+                                const firstPendingIdx = recibos.findIndex((r: any) => isItemPending(r.referencia));
+                                const maxSelectable = firstPendingIdx === -1 ? recibos.length : firstPendingIdx;
+                                if (!isNaN(n) && n > 0) setSelectedRecibos(recibos.slice(0, Math.min(n, maxSelectable)).map((r: any) => r.referencia));
+                                else if (e.target.value === '') setSelectedRecibos([]);
+                              }}
+                              defaultValue=""
+                            >
+                              <option value="">N meses</option>
+                              {Array.from({ length: recibos.findIndex((r: any) => isItemPending(r.referencia)) === -1 ? recibos.length : recibos.findIndex((r: any) => isItemPending(r.referencia)) }, (_, i) => i + 1).map(n => (
+                                <option key={n} value={n}>{n} {n === 1 ? 'mes' : 'meses'}</option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                      </>
+                    )}
                   </div>
                 )}
               </div>
               <div className="p-4">
-                {recibos.length === 0 ? (
+                {recibos.length === 0 && !localesData.isMultiLocal ? (
                   <p className="text-sm text-slate-500">No hay recibos pendientes.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {recibos.map(r => {
-                      const abonoInfo = getAbonoInfo(r);
-                      const ajusteMes = facturasAjustes[r.referencia];
-                      return (
+                ) : (() => {
+                  const renderReciboRow = (r: any, hideInmBadge = false) => {
+                    const abonoInfo = getAbonoInfo(r);
+                    const ajusteMes = facturasAjustes[r.referencia];
+                    return (
                       <label key={r.referencia} className={`flex items-center justify-between p-3 border rounded-lg transition-colors ${selectedRecibos.includes(r.referencia) ? 'bg-emerald-50 border-emerald-200' : isItemPending(r.referencia) ? 'bg-slate-100 border-slate-300 opacity-75 cursor-not-allowed' : 'cursor-pointer hover:bg-slate-50 border-slate-200'}`}>
                         <div className="flex items-center gap-3">
                           <input type="checkbox" checked={selectedRecibos.includes(r.referencia)} disabled={isItemPending(r.referencia)} onChange={() => toggleRecibo(r.referencia)}
@@ -2784,7 +2930,7 @@ await supabase.from('documentos').insert([{
                               <span className="text-[10px] text-blue-700 font-bold bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200 inline-block mt-0.5">
                                 {ajusteMes.actividad}
                               </span>
-                            ) : (() => {
+                            ) : !hideInmBadge && (() => {
                               const userInms = inmuebles.filter((i: any) => {
                                 if (!foundUser) return false;
                                 const id = (i.identidad || '').replace(/-/g,'').toUpperCase();
@@ -2841,10 +2987,139 @@ await supabase.from('documentos').insert([{
                           )}
                         </div>
                       </label>
-                      );
-                    })}
-                  </div>
-                )}
+                    );
+                  };
+
+                  if (!localesData.isMultiLocal) {
+                    return (
+                      <div className="space-y-2">
+                        {recibos.map(r => renderReciboRow(r, false))}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="space-y-3">
+                      {localesData.groups.map((grp, grpIdx) => {
+                        const isOpen = !!expandedLocales[grp.key];
+                        const grpRefs = grp.recibos.map((r: any) => r.referencia);
+                        const firstPendingIdx = grp.recibos.findIndex((r: any) => isItemPending(r.referencia));
+                        const selectableRefs = (firstPendingIdx === -1 ? grp.recibos : grp.recibos.slice(0, firstPendingIdx)).map((r: any) => r.referencia);
+                        const selectedInGrp = grpRefs.filter(ref => selectedRecibos.includes(ref));
+                        const allGrpSelected = selectableRefs.length > 0 && selectableRefs.every(ref => selectedRecibos.includes(ref));
+                        const totalGrpBs = grp.recibos.reduce((acc: number, r: any) => acc + (parseFloat(getReciboMonto(r)) || 0), 0);
+
+                        return (
+                          <div key={grp.key} className={`border rounded-xl overflow-hidden transition-all ${selectedInGrp.length > 0 ? 'border-emerald-300 bg-emerald-50/20' : 'border-slate-200 bg-white'}`}>
+                            <div
+                              onClick={() => setExpandedLocales(prev => ({ ...prev, [grp.key]: !prev[grp.key] }))}
+                              className="px-3.5 py-3 bg-slate-50/90 hover:bg-slate-100/80 cursor-pointer flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors"
+                            >
+                              <div className="flex items-start gap-2.5 min-w-0">
+                                <div className="mt-0.5 p-1.5 rounded-lg bg-emerald-100 text-emerald-700 shrink-0">
+                                  <Building2 className="w-4 h-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-bold text-sm text-slate-900">
+                                      {grp.title || `Local ${grpIdx + 1}`}
+                                    </span>
+                                    {grp.recibos.length === 0 ? (
+                                      <span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">
+                                        Solvente (0 pendientes)
+                                      </span>
+                                    ) : (
+                                      <span className="text-[10px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
+                                        {grp.recibos.length} {grp.recibos.length === 1 ? 'mes pendiente' : 'meses pendientes'}
+                                      </span>
+                                    )}
+                                    {selectedInGrp.length > 0 && (
+                                      <span className="text-[10px] font-bold bg-emerald-600 text-white px-2 py-0.5 rounded-full">
+                                        {selectedInGrp.length}/{grp.recibos.length} sel.
+                                      </span>
+                                    )}
+                                  </div>
+                                  {grp.subtitle && (
+                                    <p className="text-[11px] font-semibold text-emerald-700 truncate mt-0.5">{grp.subtitle}</p>
+                                  )}
+                                  {grp.direccion && (
+                                    <p className="text-[10px] text-slate-500 truncate">{grp.direccion}</p>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 flex-wrap justify-end shrink-0" onClick={(e) => e.stopPropagation()}>
+                                {grp.recibos.length > 0 && (
+                                  <>
+                                    <span className="font-extrabold text-sm text-slate-800 mr-1">
+                                      Bs. {formatBs(totalGrpBs)}
+                                    </span>
+                                    {selectableRefs.length > 0 && (
+                                      <label className="flex items-center gap-1 cursor-pointer text-[10px] font-bold bg-emerald-100 text-emerald-700 hover:bg-emerald-200 px-2 py-1 rounded border border-emerald-200 transition-colors">
+                                        <input
+                                          type="checkbox"
+                                          checked={allGrpSelected}
+                                          onChange={(e) => {
+                                            const withoutGrp = selectedRecibos.filter(ref => !grpRefs.includes(ref));
+                                            if (e.target.checked) setSelectedRecibos([...withoutGrp, ...selectableRefs]);
+                                            else setSelectedRecibos(withoutGrp);
+                                          }}
+                                          className="w-3 h-3 text-emerald-600 rounded border-emerald-300"
+                                        />
+                                        Todos
+                                      </label>
+                                    )}
+                                    {selectableRefs.length > 1 && (
+                                      <select
+                                        className="text-[10px] border border-slate-300 rounded px-1.5 py-1 bg-white focus:ring-1 focus:ring-emerald-500 outline-none font-semibold text-slate-700"
+                                        value={selectedInGrp.length > 0 && selectedInGrp.length <= selectableRefs.length ? String(selectedInGrp.length) : ''}
+                                        onChange={(e) => {
+                                          const n = parseInt(e.target.value);
+                                          const withoutGrp = selectedRecibos.filter(ref => !grpRefs.includes(ref));
+                                          if (!isNaN(n) && n > 0) {
+                                            setSelectedRecibos([...withoutGrp, ...selectableRefs.slice(0, Math.min(n, selectableRefs.length))]);
+                                          } else {
+                                            setSelectedRecibos(withoutGrp);
+                                          }
+                                        }}
+                                      >
+                                        <option value="">Pagar N meses</option>
+                                        {Array.from({ length: selectableRefs.length }, (_, i) => i + 1).map(n => (
+                                          <option key={n} value={n}>{n} {n === 1 ? 'mes' : 'meses'}</option>
+                                        ))}
+                                      </select>
+                                    )}
+                                  </>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedLocales(prev => ({ ...prev, [grp.key]: !prev[grp.key] }))}
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 px-2.5 py-1 rounded-lg border border-slate-300 transition-colors"
+                                >
+                                  {isOpen ? (
+                                    <>Ocultar meses <ChevronDown className="w-3.5 h-3.5" /></>
+                                  ) : (
+                                    <>Ver meses ({grp.recibos.length}) <ChevronRight className="w-3.5 h-3.5" /></>
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+
+                            {isOpen && (
+                              <div className="p-3 border-t border-slate-200 bg-white space-y-2">
+                                {grp.recibos.length === 0 ? (
+                                  <p className="text-xs text-emerald-700 font-medium py-1">Este inmueble está solvente, no posee recibos pendientes.</p>
+                                ) : (
+                                  grp.recibos.map((r: any) => renderReciboRow(r, true))
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
