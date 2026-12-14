@@ -459,8 +459,13 @@ export default function EstadoCuentaPage() {
       let totalInm = inmRecibos.reduce((s: number, f: any) => s + calcMonto(f), 0);
       if (idx === 0) totalInm += totalServiciosBs;
 
-      const mesesArr = [...new Set(inmRecibos.map((f: any) => mesLabel(f.emision).toUpperCase()))];
-      const periodosLabel = mesesArr.join(', ') || '—';
+      const sortedRecibosPeriodo = [...inmRecibos].sort((a: any, b: any) => String(a.emision || '').localeCompare(String(b.emision || '')));
+      const mesesArr = [...new Set(sortedRecibosPeriodo.map((f: any) => mesLabel(f.emision).toUpperCase()).filter(Boolean))];
+      const periodosLabel = mesesArr.length === 0
+        ? '—'
+        : mesesArr.length === 1
+          ? mesesArr[0]
+          : `${mesesArr[0]} AL ${mesesArr[mesesArr.length - 1]}`;
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);

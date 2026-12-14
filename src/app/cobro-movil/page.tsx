@@ -230,8 +230,13 @@ function CobroMovilContent() {
       };
 
       const totalInm = deudasDelInmueble.reduce((s, f) => s + calcM(f), 0);
-      const mesesArr = [...new Set(deudasDelInmueble.map(f => getMes(f.emision)))];
-      const periodosLabel = mesesArr.join(', ') || '—';
+      const sortedDeudasPeriodo = [...deudasDelInmueble].sort((a: any, b: any) => String(a.emision || '').localeCompare(String(b.emision || '')));
+      const mesesArr = [...new Set(sortedDeudasPeriodo.map(f => getMes(f.emision)).filter(Boolean))];
+      const periodosLabel = mesesArr.length === 0
+        ? '—'
+        : mesesArr.length === 1
+          ? mesesArr[0]
+          : `${mesesArr[0]} AL ${mesesArr[mesesArr.length - 1]}`;
       doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
       [
         [`Períodos Calculados (${deudasDelInmueble.length}):`, periodosLabel],

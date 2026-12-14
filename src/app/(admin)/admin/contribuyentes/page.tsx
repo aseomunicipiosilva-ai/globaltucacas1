@@ -1079,8 +1079,13 @@ function ContribuyentesPageContent() {
         totalInm += totalCuotasConvenioBs;
       }
 
-      const mesesArr = [...new Set(inmRecibos.map((f: any) => getMesTexto(f.emision)))];
-      const periodosLabel = mesesArr.join(', ') || '—';
+      const sortedRecibosPeriodo = [...inmRecibos].sort((a: any, b: any) => String(a.emision || '').localeCompare(String(b.emision || '')));
+      const mesesArr = [...new Set(sortedRecibosPeriodo.map((f: any) => getMesTexto(f.emision)).filter(Boolean))];
+      const periodosLabel = mesesArr.length === 0
+        ? '—'
+        : mesesArr.length === 1
+          ? mesesArr[0]
+          : `${mesesArr[0]} AL ${mesesArr[mesesArr.length - 1]}`;
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
