@@ -923,8 +923,53 @@ function ContribuyentesPageContent() {
 
       let totalInm = inmRecibos.reduce((s: number, f: any) => s + calcMonto(f), 0);
 
-      const serviciosPendientes = viewServiciosEsp.filter((s: any) => !['Pagado', 'Aprobado', 'Solvente', 'Anulado', 'Rechazado', 'Condonado'].includes(s.estado) && (parseFloat(s.monto) || 0) > 0);
-      const totalServiciosBs = serviciosPendientes.reduce((a: number, s: any) => a + (parseFloat(s.monto) || 0), 0);
+      const serviciosPendientesAll = viewServiciosEsp.filter((s: any) => !['Pagado', 'Aprobado', 'Solvente', 'Anulado', 'Rechazado', 'Condonado'].includes(s.estado) && (parseFloat(s.monto) || 0) > 0);
+      const inmCleanSelf = cleanStr(inm.inmueble || (inm as any).Inmueble);
+      const codCleanSelf = cleanStr(inm.cod_cont);
+      const serviciosPendientes = (inm.isConsolidadoGroup || inmsToProcess.length <= 1)
+        ? serviciosPendientesAll
+        : serviciosPendientesAll.filter((s: any) => {
+            let metaS: any = {};
+            try { metaS = typeof s.notas === 'string' ? JSON.parse(s.notas) : (s.notas || {}); } catch {}
+            const sInmClean = cleanStr(metaS?.inmueble);
+            const sCodClean = cleanStr(metaS?.cod_cont);
+            const sDescClean = cleanStr(s.descripcion);
+            // Verificar si este servicio/multa pertenece explícitamente a algún inmueble específico del contribuyente
+            const belongsToAnySpecific = inmsToProcess.some((other: any) => {
+              const oInm = cleanStr(other.inmueble || other.Inmueble);
+              const oCod = cleanStr(other.cod_cont);
+              return (
+                (oInm.length > 2 && oInm !== 'principal' && (sInmClean === oInm || sDescClean.includes(oInm))) ||
+                (oCod.length > 2 && (sCodClean === oCod || sInmClean === oCod))
+              );
+            });
+            if (belongsToAnySpecific) {
+              return (
+                (inmCleanSelf.length > 2 && inmCleanSelf !== 'principal' && (sInmClean === inmCleanSelf || sDescClean.includes(inmCleanSelf))) ||
+                (codCleanSelf.length > 2 && (sCodClean === codCleanSelf || sInmClean === codCleanSelf))
+              );
+            }
+            // Si no tiene inmueble específico, mostrarlo solo en la primera página
+            return idx === 0;
+          });
+
+      const calcServicioMontoPdf = (s: any): number => {
+        const refU = String(s.referencia || '').toUpperCase();
+        if (s.tipo === 'multa' || refU.startsWith('MULTA-')) {
+          try {
+            const meta = typeof s.notas === 'string' ? JSON.parse(s.notas) : (s.notas || {});
+            const mmv = parseFloat(String(meta?.monto_mmv || '0')) || 0;
+            const intereses = parseFloat(String(meta?.intereses_bs || '0')) || 0;
+            if (mmv > 0 && tcmmv > 0) return parseFloat((mmv * tcmmv + intereses).toFixed(2));
+          } catch {}
+        }
+        return parseFloat(s.monto) || 0;
+      };
+
+      const multasDelInm = serviciosPendientes.filter((s: any) => s.tipo === 'multa' || String(s.referencia || '').toUpperCase().startsWith('MULTA-'));
+      const otrosServiciosDelInm = serviciosPendientes.filter((s: any) => s.tipo !== 'multa' && !String(s.referencia || '').toUpperCase().startsWith('MULTA-'));
+      const totalMultasBs = multasDelInm.reduce((a: number, s: any) => a + calcServicioMontoPdf(s), 0);
+      const totalServiciosBs = otrosServiciosDelInm.reduce((a: number, s: any) => a + calcServicioMontoPdf(s), 0);
 
       // Calcular cuotas de convenios pendientes
       const cuotasConvenioPendientes: any[] = [];
@@ -1017,8 +1062,9 @@ function ContribuyentesPageContent() {
         });
       }
 
+      totalInm += totalMultasBs + totalServiciosBs;
       if (idx === 0) {
-        totalInm += totalServiciosBs + totalCuotasConvenioBs;
+        totalInm += totalCuotasConvenioBs;
       }
 
       const mesesArr = [...new Set(inmRecibos.map((f: any) => getMesTexto(f.emision)))];
@@ -1032,7 +1078,10 @@ function ContribuyentesPageContent() {
         ['Monto Recolección Aseo Urbano Bs.', `Bs. ${inmRecibos.reduce((s: number, f: any) => s + calcMonto(f), 0).toLocaleString('es-VE', { minimumFractionDigits: 2 })}`],
       ];
 
-      if (idx === 0 && totalServiciosBs > 0) {
+      if (totalMultasBs > 0) {
+        resumenRows.push(['Monto Multas / Sanciones (Art. 14 / 84–86) Bs.', `Bs. ${totalMultasBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`]);
+      }
+      if (totalServiciosBs > 0) {
         resumenRows.push(['Monto Servicios Especiales Bs.', `Bs. ${totalServiciosBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`]);
       }
       if (idx === 0 && totalCuotasConvenioBs > 0) {
@@ -1124,12 +1173,14 @@ function ContribuyentesPageContent() {
         });
       }
 
-      if (idx === 0 && serviciosPendientes.length > 0) {
-        const TIPO_LABEL: any = { 'tala_poda': 'Tala y Poda', 'especial': 'Serv. Especial', 'visto_bueno': 'Visto Bueno', 'inspeccion': 'Inspección', 'extraordinario': 'Serv. Extraordinario' };
+      if (serviciosPendientes.length > 0) {
+        const TIPO_LABEL: any = { 'tala_poda': 'Tala y Poda', 'especial': 'Serv. Especial', 'visto_bueno': 'Visto Bueno', 'inspeccion': 'Inspección', 'extraordinario': 'Serv. Extraordinario', 'multa': 'Multa / Sanción' };
         serviciosPendientes.forEach((s: any) => {
-          const montoServicio = parseFloat(s.monto) || 0;
+          const refU = String(s.referencia || '').toUpperCase();
+          const esMulta = s.tipo === 'multa' || refU.startsWith('MULTA-');
+          const montoServicio = calcServicioMontoPdf(s);
           let tripsDesc = '';
-          if (s.tipo === 'extraordinario' && typeof tcmmv !== 'undefined' && tcmmv > 0) {
+          if (!esMulta && s.tipo === 'extraordinario' && typeof tcmmv !== 'undefined' && tcmmv > 0) {
             const userInms = inmuebles.filter((i: any) => i.identidad === s.identidad);
             let totalMmv = 0;
             userInms.forEach((i: any) => { totalMmv += parseFloat(i.mmv_mes || 0); });
@@ -1140,7 +1191,7 @@ function ContribuyentesPageContent() {
           }
           detalleRows.push([
             s.fecha ? s.fecha.replace(/-/g, '-') : '—',
-            (TIPO_LABEL[s.tipo] || 'Serv. Especial') + ': ' + (s.descripcion || '') + tripsDesc,
+            (esMulta ? 'Multa / Sanción' : (TIPO_LABEL[s.tipo] || 'Serv. Especial')) + ': ' + (s.descripcion || '') + tripsDesc,
             montoServicio.toLocaleString('es-VE', { minimumFractionDigits: 2 }),
             '0,00', '0,00', '0,00',
             montoServicio.toLocaleString('es-VE', { minimumFractionDigits: 2 })
