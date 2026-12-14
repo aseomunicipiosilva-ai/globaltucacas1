@@ -374,8 +374,16 @@ export default function CajaPage() {
       } catch {}
     }
 
-    // Si el servicio es extraordinario (mes adicional), calcular exactamente como un mes de tarifa * viajes
-    if (s?.tipo === 'extraordinario' && foundUser) {
+    // Para servicios especiales / extraordinarios / inspecciones / visto bueno:
+    // respetar el monto exacto emitido en la planilla/inspección (s.monto) cuando existe,
+    // evitando variaciones respecto a la planilla aprobada por cambios posteriores de tasa BCV.
+    const hasCustomRate = Boolean(customBcvRate && !isNaN(parseFloat(customBcvRate)) && parseFloat(customBcvRate) > 0);
+    if (montoBase > 0 && !hasCustomRate) {
+      return parseFloat(montoBase.toFixed(2));
+    }
+
+    // Fallback solo si no tiene monto base registrado o el cajero ingresó una tasa manual explícita
+    if (s?.tipo === 'extraordinario' && foundUser && montoBase <= 0) {
       const userInms = inmuebles.filter((i: any) =>
         (i.identidad || '').replace(/-/g,'').toUpperCase() === (foundUser.Identidad || '').replace(/-/g,'').toUpperCase() &&
         i.estado !== 'Eliminado'
@@ -387,7 +395,6 @@ export default function CajaPage() {
         if (mmv > 0) monthlyMMV += cant * mmv;
       });
       if (monthlyMMV > 0) {
-        // Detectar si son multiples viajes extras
         let trips = 1;
         const text = (s.descripcion || '') + ' ' + (s.notas || '');
         const m = text.match(/(\d+)\s*viaje/i);
@@ -397,10 +404,10 @@ export default function CajaPage() {
     }
 
     const tasaRegistro = parseFloat(String(s.tasa_bcv || s.tasa || '0')) || 0;
-    if (tasaRegistro > 0) {
+    if (hasCustomRate && tasaRegistro > 0) {
       return parseFloat(((montoBase / tasaRegistro) * tasaActual).toFixed(2));
     }
-    if (tcmmv > 0) {
+    if (hasCustomRate && tcmmv > 0) {
       return parseFloat(((montoBase / tcmmv) * tasaActual).toFixed(2));
     }
     return montoBase;
