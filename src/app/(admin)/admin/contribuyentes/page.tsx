@@ -1049,10 +1049,15 @@ function ContribuyentesPageContent() {
 
       resumenRows.forEach(([label, value]) => {
         doc.setFont('helvetica', 'normal');
+        const labelW = doc.getTextWidth(label) + 6;
+        const maxValW = Math.max(70, 182 - labelW);
         doc.text(label, 14, y);
         doc.setFont('helvetica', 'bold');
-        doc.text(value, 196, y, { align: 'right' });
-        y += 6;
+        const valLines = doc.splitTextToSize(String(value || '—'), maxValW);
+        valLines.forEach((line: string, li: number) => {
+          doc.text(line, 196, y + li * 4.5, { align: 'right' });
+        });
+        y += Math.max(6, valLines.length * 4.5 + 1.5);
       });
 
       // ── LÍNEA ──
