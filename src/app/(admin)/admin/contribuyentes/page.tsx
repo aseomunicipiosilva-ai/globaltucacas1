@@ -926,6 +926,13 @@ function ContribuyentesPageContent() {
       const serviciosPendientesAll = viewServiciosEsp.filter((s: any) => !['Pagado', 'Aprobado', 'Solvente', 'Anulado', 'Rechazado', 'Condonado'].includes(s.estado) && (parseFloat(s.monto) || 0) > 0);
       const inmCleanSelf = cleanStr(inm.inmueble || (inm as any).Inmueble);
       const codCleanSelf = cleanStr(inm.cod_cont);
+      const codCountMap = new Map<string, number>();
+      inmsToProcess.forEach((other: any) => {
+        const oc = cleanStr(other.cod_cont);
+        if (oc.length > 2) codCountMap.set(oc, (codCountMap.get(oc) || 0) + 1);
+      });
+      const isCodUniqueSelf = codCleanSelf.length > 2 && (codCountMap.get(codCleanSelf) || 0) === 1;
+
       const serviciosPendientes = (inm.isConsolidadoGroup || inmsToProcess.length <= 1)
         ? serviciosPendientesAll
         : serviciosPendientesAll.filter((s: any) => {
@@ -934,22 +941,27 @@ function ContribuyentesPageContent() {
             const sInmClean = cleanStr(metaS?.inmueble);
             const sCodClean = cleanStr(metaS?.cod_cont);
             const sDescClean = cleanStr(s.descripcion);
-            // Verificar si este servicio/multa pertenece explícitamente a algún inmueble específico del contribuyente
-            const belongsToAnySpecific = inmsToProcess.some((other: any) => {
+
+            // 1. Si el servicio/multa señala un inmueble específico (por meta.inmueble o en descripción),
+            //    asignarlo ÚNICAMENTE a ese inmueble (nunca por cod_cont compartido entre varios inmuebles).
+            const matchedSpecificInm = inmsToProcess.some((other: any) => {
               const oInm = cleanStr(other.inmueble || other.Inmueble);
-              const oCod = cleanStr(other.cod_cont);
-              return (
-                (oInm.length > 2 && oInm !== 'principal' && (sInmClean === oInm || sDescClean.includes(oInm))) ||
-                (oCod.length > 2 && (sCodClean === oCod || sInmClean === oCod))
-              );
+              return oInm.length > 2 && oInm !== 'principal' && (sInmClean === oInm || sDescClean.includes(oInm));
             });
-            if (belongsToAnySpecific) {
-              return (
-                (inmCleanSelf.length > 2 && inmCleanSelf !== 'principal' && (sInmClean === inmCleanSelf || sDescClean.includes(inmCleanSelf))) ||
-                (codCleanSelf.length > 2 && (sCodClean === codCleanSelf || sInmClean === codCleanSelf))
-              );
+            if (matchedSpecificInm) {
+              return inmCleanSelf.length > 2 && inmCleanSelf !== 'principal' && (sInmClean === inmCleanSelf || sDescClean.includes(inmCleanSelf));
             }
-            // Si no tiene inmueble específico, mostrarlo solo en la primera página
+
+            // 2. Si no tiene inmueble específico, verificar si coincide con un cod_cont ÚNICO (no compartido)
+            const matchedUniqueCod = inmsToProcess.some((other: any) => {
+              const oCod = cleanStr(other.cod_cont);
+              return oCod.length > 2 && (codCountMap.get(oCod) || 0) === 1 && (sCodClean === oCod || sInmClean === oCod);
+            });
+            if (matchedUniqueCod) {
+              return isCodUniqueSelf && (sCodClean === codCleanSelf || sInmClean === codCleanSelf);
+            }
+
+            // 3. Si es general (sin inmueble específico ni cod_cont único), mostrarlo solo en la primera página
             return idx === 0;
           });
 
@@ -1073,14 +1085,14 @@ function ContribuyentesPageContent() {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
 
+      const baseAseoBs = inmRecibos.reduce((s: number, f: any) => s + calcMonto(f), 0);
+      const totalExentoBs = baseAseoBs + totalServiciosBs + (idx === 0 ? totalCuotasConvenioBs : 0);
+
       const resumenRows = [
         [`Períodos Calculados (${inmRecibos.length}):`, periodosLabel],
-        ['Monto Recolección Aseo Urbano Bs.', `Bs. ${inmRecibos.reduce((s: number, f: any) => s + calcMonto(f), 0).toLocaleString('es-VE', { minimumFractionDigits: 2 })}`],
+        ['Monto Recolección Aseo Urbano Bs.', `Bs. ${baseAseoBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`],
       ];
 
-      if (totalMultasBs > 0) {
-        resumenRows.push(['Monto Multas / Sanciones (Art. 14 / 84–86) Bs.', `Bs. ${totalMultasBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`]);
-      }
       if (totalServiciosBs > 0) {
         resumenRows.push(['Monto Servicios Especiales Bs.', `Bs. ${totalServiciosBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`]);
       }
@@ -1089,7 +1101,14 @@ function ContribuyentesPageContent() {
       }
 
       resumenRows.push(
-        ['Total Exento Bs.', `Bs. ${totalInm.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`],
+        ['Subtotal Servicios (Exento de IVA) Bs.', `Bs. ${totalExentoBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`],
+      );
+
+      if (totalMultasBs > 0) {
+        resumenRows.push(['Monto Multas / Sanciones (Art. 14 / 84–86) Bs.', `Bs. ${totalMultasBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`]);
+      }
+
+      resumenRows.push(
         ['Base Imponible Bs.', 'Bs. 0,00'],
         ['IVA (16.00%) Bs.', 'Bs. 0,00'],
         ['Saldo a Favor Bs.', `Bs. -${parseFloat(inm.saldo_favor_bs || viewData.SaldoFavor || 0).toLocaleString('es-VE', { minimumFractionDigits: 2 })}`],
