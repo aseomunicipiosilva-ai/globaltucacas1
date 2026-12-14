@@ -351,13 +351,15 @@ export default function MultasSancionesPage() {
     }
   };
 
-  // Cálculo de Morosos elegibles para Debido Proceso (Art. 14 y 87)
+  // Cálculo de Morosos elegibles para Debido Proceso (Art. 14 y 87) — agrupado por INMUEBLE independiente
   const morososDebidoProceso = useMemo(() => {
     const hoyMs = Date.now();
-    const inmById = new Map<string, any>();
+    const inmsById = new Map<string, any[]>();
     inmueblesDb.forEach((i) => {
       const k = normId(i.identidad);
-      if (k && !inmById.has(k)) inmById.set(k, i);
+      if (!k) return;
+      if (!inmsById.has(k)) inmsById.set(k, []);
+      inmsById.get(k)!.push(i);
     });
 
     const map = new Map<
@@ -366,6 +368,7 @@ export default function MultasSancionesPage() {
         identidad: string;
         contribuyente: string;
         codCont: string;
+        inmuebleLabel: string;
         direccion: string;
         categoria: CategoriaMultaUsuario;
         mesesVencidos: number;
@@ -389,16 +392,36 @@ export default function MultasSancionesPage() {
       const dias = Math.floor((hoyMs - dt.getTime()) / (1000 * 60 * 60 * 24));
       if (dias < params.diasGraciaMora) return;
 
+      const userInms = inmsById.get(k) || [];
+      const refNorm = normId(f.referencia);
+      let inm = userInms.find((i) => {
+        const iNorm = normId(i.inmueble);
+        return iNorm.length > 2 && iNorm !== 'PRINCIPAL' && refNorm.includes(iNorm);
+      });
+      if (!inm) {
+        inm = userInms.find((i) => {
+          const cNorm = normId(i.cod_cont);
+          return cNorm.length > 2 && refNorm.includes(cNorm);
+        });
+      }
+      if (!inm) inm = userInms[0];
+
+      const inmLabel =
+        inm?.inmueble && inm.inmueble !== 'Principal'
+          ? String(inm.inmueble)
+          : String(inm?.cod_cont || 'Principal');
+      const groupKey = userInms.length > 1 && inm?.id ? `${k}::${inm.id}` : k;
+
       const m = parseFloat(String(f.monto || '0').replace(/[^\d.]/g, '')) || 0;
       const intFac = calcularInteresMoratorioBs(m, dias - params.diasGraciaMora, params.tasaActivaBcvAnual);
-      const inm = inmById.get(k);
       const cat = inferirCategoriaUsuario(inm);
 
-      if (!map.has(k)) {
-        map.set(k, {
+      if (!map.has(groupKey)) {
+        map.set(groupKey, {
           identidad: f.identidad,
           contribuyente: inm?.contribuyente || f.contribuyente || f.identidad,
           codCont: inm?.cod_cont || '',
+          inmuebleLabel: inmLabel,
           direccion: inm?.direccion || '',
           categoria: cat,
           mesesVencidos: 0,
@@ -408,7 +431,7 @@ export default function MultasSancionesPage() {
           tieneConvenio: tieneConv,
         });
       }
-      const row = map.get(k)!;
+      const row = map.get(groupKey)!;
       row.mesesVencidos += 1;
       row.capitalBs += m;
       row.interesesBs += intFac;
@@ -473,9 +496,16 @@ export default function MultasSancionesPage() {
     const yaTienenPend = new Set(
       multas
         .filter((m) => m.estado === 'Pendiente' && m.meta.codigo_infraccion === 'ART14_MORA')
-        .map((m) => normId(m.identidad))
+        .map((m) => {
+          const inmTag = normId((m.meta as any)?.inmueble || m.meta.cod_cont || '');
+          return inmTag ? `${normId(m.identidad)}::${inmTag}` : normId(m.identidad);
+        })
     );
-    const pendientes = morososDebidoProceso.filter((m) => !yaTienenPend.has(normId(m.identidad)));
+    const pendientes = morososDebidoProceso.filter((m) => {
+      const kBase = normId(m.identidad);
+      const kInm = `${kBase}::${normId(m.inmuebleLabel || m.codCont)}`;
+      return !yaTienenPend.has(kBase) && !yaTienenPend.has(kInm);
+    });
     if (pendientes.length === 0) {
       alert('Todos los morosos elegibles ya tienen una multa Art. 14 pendiente.');
       return;
@@ -493,7 +523,7 @@ export default function MultasSancionesPage() {
       const rowsToInsert = pendientes.map((m, idx) => {
         const ref = `MULTA-${String(Date.now()).slice(-5)}${String(idx).padStart(3, '0')}`;
         const montoBs = Number((m.multaMmv * tasaBcv + m.interesesBs).toFixed(2));
-        const meta: MultaMetadata = {
+        const meta: MultaMetadata & { inmueble?: string } = {
           codigo_infraccion: 'ART14_MORA',
           articulo: 'Art. 14 / 84–86',
           titulo_infraccion: 'Falta de Pago / Morosidad Mensual',
@@ -505,16 +535,17 @@ export default function MultasSancionesPage() {
           tasa_bcv: tasaBcv,
           reincidencia: false,
           cod_cont: m.codCont,
+          inmueble: m.inmuebleLabel,
           direccion: m.direccion,
           fiscal: currentUser,
           cuotas_fraccion: 1,
-          observaciones: `Multa masiva Art. 14 por ${m.mesesVencidos} mes(es) vencidos (> ${params.diasGraciaMora} días).`,
+          observaciones: `Multa masiva Art. 14 — Inmueble ${m.inmuebleLabel} por ${m.mesesVencidos} mes(es) vencidos (> ${params.diasGraciaMora} días).`,
         };
         return {
           tipo: 'especial',
           identidad: m.identidad,
           contribuyente: m.contribuyente,
-          descripcion: `Multa Art. 14 (${m.mesesVencidos}m vencidos — ${m.categoria})`,
+          descripcion: `Multa Art. 14 — ${m.inmuebleLabel} (${m.mesesVencidos}m vencidos — ${m.categoria})`,
           monto: montoBs,
           fecha: hoy,
           estado: 'Pendiente',
@@ -849,9 +880,15 @@ export default function MultasSancionesPage() {
                                 const MESES_NOM = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
                                 const idKey = normId(m.identidad);
                                 const userInms = inmueblesDb.filter((i) => normId(i.identidad) === idKey);
-                                const facsContrib = facturasPendDb
+                                const targetInmNorm = normId((m.meta as any)?.inmueble || '');
+                                const allFacsContrib = facturasPendDb
                                   .filter((f) => normId(f.identidad) === idKey)
                                   .sort((a, b) => String(a.emision || '').localeCompare(String(b.emision || '')));
+                                const facsDelInmueble =
+                                  userInms.length > 1 && targetInmNorm && targetInmNorm !== 'PRINCIPAL'
+                                    ? allFacsContrib.filter((f) => normId(f.referencia).includes(targetInmNorm))
+                                    : allFacsContrib;
+                                const facsContrib = facsDelInmueble.length > 0 ? facsDelInmueble : allFacsContrib;
 
                                 const mesesPendientesLista: string[] = [];
                                 const deudaCapitalBs = facsContrib.reduce((sum, f) => {
