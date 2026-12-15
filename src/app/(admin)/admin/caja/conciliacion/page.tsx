@@ -691,15 +691,55 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
       // Aprobado: marcar recibos como Pagado o aplicar abono proporcional
       // Rechazado: devolver los recibos a Pendiente y restaurar saldo a favor usado si existía
       if (estatus === 'Rechazado') {
+        const wasApproved = ['Aprobado', 'Conciliado'].includes(String(pago.estado || ''));
+
+        // Verificar si existe OTRO pago Aprobado/Conciliado distinto para el mismo contribuyente
+        // que cubra alguno de estos recibos (para no revertir facturas pagadas con otro pago)
+        const refsCubiertosPorOtro = new Set<string>();
+        if (pago.identidad && recibos.length > 0) {
+          try {
+            const idCleanP = String(pago.identidad).replace(/-/g, '').toUpperCase();
+            const idVariantsP = Array.from(new Set([pago.identidad, idCleanP].filter(Boolean)));
+            const { data: otrosAprobados } = await supabase
+              .from('pagos_reportados')
+              .select('id, recibos:detalles->recibos')
+              .in('identidad', idVariantsP)
+              .in('estado', ['Aprobado', 'Conciliado'])
+              .neq('id', pago.id);
+            for (const op of otrosAprobados || []) {
+              const rList = Array.isArray((op as any).recibos) ? (op as any).recibos : [];
+              for (const rRef of rList) refsCubiertosPorOtro.add(String(rRef));
+            }
+          } catch {}
+        }
+
         if (recibos.length > 0) {
-          // Nunca revertir a Pendiente una factura que ya fue marcada Pagado por otro pago aprobado
-          await supabase.from('facturas').update({ estado: 'Pendiente' }).in('referencia', recibos).neq('estado', 'Pagado');
+          const refsARevertir = recibos.filter((rRef: string) => !refsCubiertosPorOtro.has(String(rRef)));
+          if (refsARevertir.length > 0) {
+            if (wasApproved) {
+              // Si ESTE pago estaba Aprobado/Conciliado y se pasó a Rechazado, revertir sus facturas a Pendiente
+              await supabase.from('facturas').update({ estado: 'Pendiente' }).in('referencia', refsARevertir);
+            } else {
+              // Si era un pago Por Verificar antiguo, nunca revertir una factura ya marcada Pagado por otro pago
+              await supabase.from('facturas').update({ estado: 'Pendiente' }).in('referencia', refsARevertir).neq('estado', 'Pagado');
+            }
+          }
         }
         if (det.cuotas && det.cuotas.length > 0) {
-          await supabase.from('convenios_cuotas').update({ estado: 'Pendiente' }).in('id', det.cuotas.map((c: any) => typeof c === 'object' ? c.id : c)).neq('estado', 'Pagado');
+          const cuotaIds = det.cuotas.map((c: any) => typeof c === 'object' ? c.id : c);
+          if (wasApproved) {
+            await supabase.from('convenios_cuotas').update({ estado: 'Pendiente' }).in('id', cuotaIds);
+          } else {
+            await supabase.from('convenios_cuotas').update({ estado: 'Pendiente' }).in('id', cuotaIds).neq('estado', 'Pagado');
+          }
         }
         if (det.servicios && det.servicios.length > 0) {
-          await supabase.from('servicios_especiales').update({ estado: 'Pendiente' }).in('referencia', det.servicios.map((s: any) => typeof s === 'string' ? s : s.referencia)).neq('estado', 'Pagado');
+          const servRefs = det.servicios.map((s: any) => typeof s === 'string' ? s : s.referencia);
+          if (wasApproved) {
+            await supabase.from('servicios_especiales').update({ estado: 'Pendiente' }).in('referencia', servRefs);
+          } else {
+            await supabase.from('servicios_especiales').update({ estado: 'Pendiente' }).in('referencia', servRefs).neq('estado', 'Pagado');
+          }
         }
 
         // Restaurar saldo a favor usado al rechazar el pago (evitando duplicados con bandera saldo_usado_reversado)

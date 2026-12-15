@@ -3,7 +3,7 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { DataTable } from '@/components/DataTable';
 import { useAppContext } from '@/store/AppContext';
-import { Users, Save, ArrowLeft, Plus, Building, Home as HomeIcon, MapPin, Edit, Edit2, DollarSign, Handshake, Eye, X, CheckCircle, Calculator, AlertCircle, Download, FileText, Trash2, Power, Calendar, Filter, QrCode } from 'lucide-react';
+import { Users, Save, ArrowLeft, Plus, Building, Home as HomeIcon, MapPin, Edit, Edit2, DollarSign, Handshake, Eye, X, CheckCircle, Calculator, AlertCircle, Download, FileText, Trash2, Power, Calendar, Filter, QrCode, Gavel } from 'lucide-react';
 import { generarSolvenciaPDF } from '@/lib/pdfGenerator';
 import { ordenanzaData } from '@/data/ordenanza';
 import { formatDireccionPrecisa } from '@/lib/geoUtils';
@@ -3730,13 +3730,191 @@ function ContribuyentesPageContent() {
                 );
               })()}
 
-              {/* Servicios Especiales Pendientes (no pagados ni aprobados) */}
-              {viewServiciosEsp.filter((s: any) => !['Pagado', 'Aprobado', 'Solvente', 'Anulado', 'Rechazado', 'Condonado'].includes(s.estado)).length > 0 && (
+              {/* Multas y Sanciones Pendientes (Ordenanza) con opción de eliminar */}
+              {(() => {
+                const isMultaItem = (s: any) => s.tipo === 'multa' || String(s.referencia || '').toUpperCase().startsWith('MULTA-');
+                const multasPendientes = viewServiciosEsp.filter(
+                  (s: any) => isMultaItem(s) && !['Pagado', 'Aprobado', 'Solvente', 'Anulado', 'Rechazado', 'Condonado'].includes(s.estado)
+                );
+                const multasAnuladas = viewServiciosEsp.filter(
+                  (s: any) => isMultaItem(s) && s.estado === 'Anulado'
+                );
+                if (multasPendientes.length === 0 && multasAnuladas.length === 0) return null;
+                return (
+                  <div className="mt-4 space-y-3">
+                    {multasPendientes.length > 0 && (
+                      <div className="border-2 border-rose-200 rounded-lg overflow-hidden">
+                        <div className="bg-rose-50 px-4 py-3 border-b border-rose-200 flex items-center gap-2">
+                          <Gavel className="w-4 h-4 text-rose-600" />
+                          <h4 className="font-bold text-rose-900 text-sm">Multas y Sanciones Pendientes (Ordenanza)</h4>
+                          <span className="ml-auto text-xs font-bold text-rose-700">({multasPendientes.length}) pendiente{multasPendientes.length !== 1 ? 's' : ''}</span>
+                        </div>
+                        <div className="bg-white divide-y divide-rose-100">
+                          {multasPendientes.map((s: any) => {
+                            let metaM: any = {};
+                            try { metaM = typeof s.notas === 'string' ? JSON.parse(s.notas) : (s.notas || {}); } catch {}
+                            const mmv = parseFloat(String(metaM?.monto_mmv || '0')) || 0;
+                            const interesesBs = parseFloat(String(metaM?.intereses_bs || '0')) || 0;
+                            const montoActualBs = (mmv > 0 && tcmmv > 0)
+                              ? parseFloat((mmv * tcmmv + interesesBs).toFixed(2))
+                              : (Number(s.monto) || 0);
+                            return (
+                              <div key={s.id || s.referencia} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-rose-50/30">
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-bold text-sm text-slate-800">{s.descripcion}</span>
+                                    {metaM?.inmueble && String(metaM.inmueble).toLowerCase() !== 'principal' && (
+                                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                        Inmueble: {metaM.inmueble}
+                                      </span>
+                                    )}
+                                    {mmv > 0 && (
+                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                                        {mmv} TCMV-BCV
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-slate-500">
+                                    {s.referencia} • {s.fecha}{metaM?.articulo ? ` • ${metaM.articulo}` : ''}
+                                  </p>
+                                  {(metaM?.titulo_infraccion || mmv > 0 || interesesBs > 0) && (
+                                    <div className="text-[11px] bg-rose-50/70 border border-rose-200/80 rounded px-2.5 py-1.5 space-y-0.5 text-slate-700">
+                                      {metaM?.titulo_infraccion && (
+                                        <div><span className="font-bold text-rose-900">Motivo:</span> {metaM.titulo_infraccion}</div>
+                                      )}
+                                      {mmv > 0 && (
+                                        <div>
+                                          <span className="font-bold text-slate-800">Sanción base:</span> {mmv} TCMV-BCV
+                                          {metaM?.meses_mora ? ` (${metaM.meses_mora} mes(es) sancionados)` : ''} ={' '}
+                                          <strong>Bs. {(mmv * (tcmmv || metaM.tasa_bcv || 0)).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                                        </div>
+                                      )}
+                                      {interesesBs > 0 && (
+                                        <div>
+                                          <span className="font-bold text-amber-900">Intereses moratorios (Art. 84–86):</span>{' '}
+                                          <strong className="text-amber-800">Bs. {interesesBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
+                                  <span className="font-extrabold text-sm text-rose-700 whitespace-nowrap">
+                                    Bs. {montoActualBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const masterKey = window.prompt(
+                                        `Para eliminar la multa ${s.referencia} (${viewData?.Contribuyente || s.contribuyente}), ingrese la Clave Master:`
+                                      );
+                                      if (masterKey === null) return;
+                                      if (masterKey.trim() !== 'Omar..') {
+                                        alert('Clave master incorrecta. No autorizado para eliminar multas.');
+                                        return;
+                                      }
+                                      const notaMotivo = window.prompt(
+                                        `Ingrese la NOTA / MOTIVO de eliminación (obligatorio).\nEjemplo: "Eliminada la multa de ${viewData?.Contribuyente || s.contribuyente}, usuario pagó antes de la aplicación de multas":`
+                                      );
+                                      if (notaMotivo === null) return;
+                                      const notaTrim = notaMotivo.trim();
+                                      if (notaTrim.length < 4) {
+                                        alert('Debe escribir una nota o motivo válido para eliminar la multa.');
+                                        return;
+                                      }
+                                      const operador = (typeof window !== 'undefined' ? localStorage.getItem('adminUser') : null) || 'Admin';
+                                      const fechaElim = new Date().toISOString();
+                                      const nuevasNotas = {
+                                        ...metaM,
+                                        motivo_eliminacion: notaTrim,
+                                        eliminado_por: operador,
+                                        fecha_eliminacion: fechaElim,
+                                        autorizado_por: 'Clave Master',
+                                      };
+                                      const { error } = await supabase
+                                        .from('servicios_especiales')
+                                        .update({
+                                          estado: 'Anulado',
+                                          notas: JSON.stringify(nuevasNotas),
+                                        })
+                                        .eq('id', s.id);
+                                      if (error) {
+                                        alert('Error eliminando multa: ' + error.message);
+                                        return;
+                                      }
+                                      setViewServiciosEsp((prev: any[]) =>
+                                        prev.map((x: any) =>
+                                          x.id === s.id
+                                            ? { ...x, estado: 'Anulado', notas: JSON.stringify(nuevasNotas) }
+                                            : x
+                                        )
+                                      );
+                                      try {
+                                        await logAudit('ELIMINAR_MULTA_CONTRIBUYENTE', {
+                                          operador,
+                                          autorizado_por: 'Clave Master',
+                                          motivo_eliminacion: notaTrim,
+                                          referencia: s.referencia,
+                                          inmueble: metaM?.inmueble || null,
+                                          identidad: viewData?.Identidad || s.identidad,
+                                          contribuyente: viewData?.Contribuyente || s.contribuyente,
+                                          monto: montoActualBs,
+                                        });
+                                      } catch {}
+                                      alert(`Multa ${s.referencia} eliminada.\nNota guardada: "${notaTrim}"`);
+                                    }}
+                                    className="px-2.5 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 border border-rose-300 text-xs font-bold inline-flex items-center gap-1 transition-colors"
+                                    title="Eliminar esta multa"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" /> Eliminar Multa
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {multasAnuladas.length > 0 && (
+                      <div className="bg-amber-50/80 border border-amber-200 rounded-lg p-3 space-y-1.5">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                          Historial de Multas Eliminadas ({multasAnuladas.length})
+                        </div>
+                        {multasAnuladas.map((m: any) => {
+                          let metaE: any = {};
+                          try { metaE = typeof m.notas === 'string' ? JSON.parse(m.notas) : (m.notas || {}); } catch {}
+                          const fechaE = metaE.fecha_eliminacion
+                            ? new Date(metaE.fecha_eliminacion).toLocaleString('es-VE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+                            : (m.fecha || '');
+                          return (
+                            <div key={m.id || m.referencia} className="bg-white/90 border border-amber-200/80 rounded-md px-3 py-2 text-xs text-slate-700">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span className="font-mono font-bold text-rose-700 line-through">{m.referencia}</span>
+                                <span className="text-[10px] text-slate-500">
+                                  Eliminada por <strong>{metaE.eliminado_por || 'Admin'}</strong>{fechaE ? ` · ${fechaE}` : ''}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-amber-950 font-medium">
+                                <span className="font-bold text-amber-800">Nota:</span> {metaE.motivo_eliminacion || 'Sin nota registrada'}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Servicios Especiales Pendientes (no pagados ni aprobados, excluyendo multas ya mostradas arriba) */}
+              {viewServiciosEsp.filter((s: any) => s.tipo !== 'multa' && !String(s.referencia || '').toUpperCase().startsWith('MULTA-') && !['Pagado', 'Aprobado', 'Solvente', 'Anulado', 'Rechazado', 'Condonado'].includes(s.estado)).length > 0 && (
                 <div className="mt-4 border border-purple-200 rounded-lg overflow-hidden">
                   <div className="bg-purple-50 px-4 py-3 border-b border-purple-100 flex items-center gap-2">
                     <span className="text-lg">📄</span>
                     <h4 className="font-bold text-purple-800 text-sm">Servicios Especiales / Inspecciones Asignados</h4>
-                    <span className="ml-auto text-xs font-bold text-purple-600">({viewServiciosEsp.filter((s: any) => !['Pagado', 'Aprobado', 'Solvente', 'Anulado', 'Rechazado', 'Condonado'].includes(s.estado)).length}) pendientes</span>
+                    <span className="ml-auto text-xs font-bold text-purple-600">({viewServiciosEsp.filter((s: any) => s.tipo !== 'multa' && !String(s.referencia || '').toUpperCase().startsWith('MULTA-') && !['Pagado', 'Aprobado', 'Solvente', 'Anulado', 'Rechazado', 'Condonado'].includes(s.estado)).length}) pendientes</span>
                   </div>
                   <div className="bg-white">
                     <table className="w-full text-sm text-left">
@@ -3750,7 +3928,7 @@ function ContribuyentesPageContent() {
                         </tr>
                       </thead>
                       <tbody>
-                        {viewServiciosEsp.filter((s: any) => !['Pagado', 'Aprobado', 'Solvente', 'Anulado', 'Rechazado', 'Condonado'].includes(s.estado)).map((s: any, idx: number) => (
+                        {viewServiciosEsp.filter((s: any) => s.tipo !== 'multa' && !String(s.referencia || '').toUpperCase().startsWith('MULTA-') && !['Pagado', 'Aprobado', 'Solvente', 'Anulado', 'Rechazado', 'Condonado'].includes(s.estado)).map((s: any, idx: number) => (
                           <tr key={idx} className="border-b border-slate-100 last:border-0 hover:bg-purple-50/30">
                             <td className="px-4 py-2 text-xs text-purple-600 font-semibold capitalize">{s.tipo?.replace('_', ' ')}</td>
                             <td className="px-4 py-2 font-medium text-slate-700 text-xs">{s.descripcion}</td>
