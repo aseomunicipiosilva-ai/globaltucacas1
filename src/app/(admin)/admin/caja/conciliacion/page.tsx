@@ -797,6 +797,46 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
             console.error('Error restaurando saldo a favor al rechazar:', errSf);
           }
         }
+
+        // Si este pago estaba Aprobado/Conciliado y generó saldo a favor (excedente / Nota de Crédito), reversarlo
+        const excedenteAcreditado = parseFloat(String(det.excedente_acreditado_bs || (wasApproved ? (det.saldo_favor || '0') : '0'))) || 0;
+        if (excedenteAcreditado > 0.01 && !det.excedente_reversado && pago.identidad) {
+          try {
+            const { data: userInmsEx } = await supabase
+              .from('inmuebles')
+              .select('id, saldo_favor_bs')
+              .eq('identidad', pago.identidad)
+              .limit(1);
+            if (userInmsEx && userInmsEx.length > 0) {
+              const firstInmEx = userInmsEx[0];
+              const saldoActualEx = parseFloat(String(firstInmEx.saldo_favor_bs || '0')) || 0;
+              const nuevoSaldoEx = Math.max(0, parseFloat((saldoActualEx - excedenteAcreditado).toFixed(2)));
+              await supabase
+                .from('inmuebles')
+                .update({ saldo_favor_bs: nuevoSaldoEx })
+                .eq('id', firstInmEx.id);
+            }
+            // Anular Nota de Crédito generada en documentos por este excedente si existe
+            const { data: ncDocs } = await supabase
+              .from('documentos')
+              .select('id, detalles')
+              .eq('identidad', pago.identidad)
+              .eq('tipo', 'Nota de Credito')
+              .eq('estado', 'Vigente');
+            for (const dNc of ncDocs || []) {
+              const detStr = typeof dNc.detalles === 'string' ? dNc.detalles : JSON.stringify(dNc.detalles || {});
+              if (detStr.includes(String(pago.referencia || pago.id))) {
+                await supabase.from('documentos').update({ estado: 'Anulado' }).eq('id', dNc.id);
+              }
+            }
+            await supabase
+              .from('pagos_reportados')
+              .update({ detalles: { ...updatedDet, excedente_reversado: true, excedente_acreditado_bs: 0 } })
+              .eq('id', pago.id);
+          } catch (eEx) {
+            console.warn('Error reversando excedente/nota de crédito al rechazar:', eEx);
+          }
+        }
       }
 
             // Si es un pago de convenio/decreto de contado conciliado, marcar convenio como Solvente
@@ -903,14 +943,17 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
             }
 
             // Si sobro saldo real despues de pagar facturas y servicios (y por encima de total_seleccionado), registrar como saldo a favor
+            // NUNCA acreditar excedente dos veces si el pago ya había sido Aprobado/Conciliado previamente
+            const yaAprobadoAntes = ['Aprobado', 'Conciliado'].includes(String(pago.estado || '')) || (parseFloat(String(det.excedente_acreditado_bs || '0')) || 0) > 0;
             const sobranteReal = totalSelNum > 0
               ? Math.min(dineroDisponible, Math.max(0, montoTotalCubierto - totalSelNum))
               : dineroDisponible;
-            if (sobranteReal > 0.01) {
+            if (sobranteReal > 0.01 && !yaAprobadoAntes) {
               const { data: inmList } = await supabase.from('inmuebles').select('id, saldo_favor_bs').eq('identidad', pago.identidad);
               if (inmList && inmList.length > 0) {
                 const saldoActual = parseFloat(inmList[0].saldo_favor_bs || '0') || 0;
                 await supabase.from('inmuebles').update({ saldo_favor_bs: parseFloat((saldoActual + sobranteReal).toFixed(2)) }).eq('id', inmList[0].id);
+                await supabase.from('pagos_reportados').update({ detalles: { ...updatedDet, excedente_acreditado_bs: parseFloat(sobranteReal.toFixed(2)), excedente_reversado: false } }).eq('id', pago.id);
               }
             }
           } else {
@@ -926,13 +969,15 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
               await supabase.from('facturas').update({ estado: 'Pagado' }).in('referencia', recibos);
             }
             
-            // Si pago mas de la deuda, solo el excedente real va a saldo a favor
-            if (montoTotalCubierto > deudaTotal + 0.01) {
+            // Si pago mas de la deuda, solo el excedente real va a saldo a favor (evitando doble acreditación al editar un pago ya aprobado)
+            const yaAprobadoAntesComp = ['Aprobado', 'Conciliado'].includes(String(pago.estado || '')) || (parseFloat(String(det.excedente_acreditado_bs || '0')) || 0) > 0;
+            if (montoTotalCubierto > deudaTotal + 0.01 && !yaAprobadoAntesComp) {
               const dineroSobrante = parseFloat((montoTotalCubierto - deudaTotal).toFixed(2));
               const { data: inmList } = await supabase.from('inmuebles').select('id, saldo_favor_bs').eq('identidad', pago.identidad);
               if (inmList && inmList.length > 0) {
                 const saldoActual = parseFloat(inmList[0].saldo_favor_bs || '0') || 0;
-                await supabase.from('inmuebles').update({ saldo_favor_bs: saldoActual + dineroSobrante }).eq('id', inmList[0].id);
+                await supabase.from('inmuebles').update({ saldo_favor_bs: parseFloat((saldoActual + dineroSobrante).toFixed(2)) }).eq('id', inmList[0].id);
+                await supabase.from('pagos_reportados').update({ detalles: { ...updatedDet, excedente_acreditado_bs: dineroSobrante, excedente_reversado: false } }).eq('id', pago.id);
                 try {
                   await supabase.from('documentos').insert([{
                     identidad: pago.identidad,
