@@ -644,6 +644,16 @@ function ContribuyentesPageContent() {
       return;
     }
 
+    const notaMotivo = window.prompt(
+      `Ingrese la NOTA / MOTIVO de eliminación de la deuda ${recibo.referencia} (OBLIGATORIO):\nEjemplo: "Local cerrado desde mayo / error de facturación / exonerado por ordenanza":`
+    );
+    if (notaMotivo === null) return;
+    const notaTrim = notaMotivo.trim();
+    if (notaTrim.length < 4) {
+      alert("Debe escribir una nota o motivo válido (mínimo 4 caracteres) para eliminar la deuda. Acción cancelada.");
+      return;
+    }
+
     // Validation: cannot delete if subsequent months are paid
     const facturasContribuyente = recibos.filter((f: any) => f.contribuyente === recibo.contribuyente);
     const facturasPagadasPosteriores = facturasContribuyente.filter((f: any) => {
@@ -659,8 +669,24 @@ function ContribuyentesPageContent() {
       const { error } = await supabase.from('facturas').delete().eq('id', recibo.id);
       if (error) throw error;
 
+      const montoEliminado = parseFloat(String(recibo.monto || '0').replace(/[^\d.]/g, '')) || 0;
+      await logAudit(
+        'ELIMINAR_DEUDA',
+        {
+          referencia: recibo.referencia,
+          emision: recibo.emision || '',
+          identidad: recibo.identidad || viewData?.Identidad || '',
+          contribuyente: recibo.contribuyente || viewData?.Contribuyente || '',
+          monto_bs: montoEliminado,
+          motivo_eliminacion: notaTrim,
+          autorizado_por: 'Clave Master',
+          texto: `Eliminó deuda ${recibo.referencia} (${recibo.emision || ''}) — Motivo: ${notaTrim}`,
+        },
+        'RECIBO'
+      );
+
       setFacturas(recibos.filter((f: any) => f.id !== recibo.id));
-      alert("Deuda eliminada exitosamente.");
+      alert(`Deuda ${recibo.referencia} eliminada exitosamente.\nMotivo registrado en auditoría: "${notaTrim}"`);
     } catch (e: any) {
       alert("Error eliminando deuda: " + e.message);
     }

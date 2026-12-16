@@ -621,6 +621,11 @@ export default function AuditoriaPage() {
                           {det.details && (
                             <span className="text-xs text-slate-700 line-clamp-1">{det.details}</span>
                           )}
+                          {det.motivo_eliminacion && (
+                            <span className="px-1.5 py-0.5 bg-amber-50 text-amber-900 rounded text-[10px] font-semibold border border-amber-200 line-clamp-2">
+                              Motivo: {det.motivo_eliminacion}
+                            </span>
+                          )}
                           {(det.identidad || det.contribuyente) && (
                             <span className="px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded text-[10px] font-mono border border-slate-200">
                               {det.identidad || det.contribuyente}
