@@ -105,6 +105,8 @@ function ContribuyentesPageContent() {
   const [viewAuditLogs, setViewAuditLogs] = useState<any[]>([]);
   const [modalPeriodoOpen, setModalPeriodoOpen] = useState(false);
   const [tipoVistaDeuda, setTipoVistaDeuda] = useState<'agrupado' | 'detallada'>('detallada');
+  const [ocultarSaldoFavorPdf, setOcultarSaldoFavorPdf] = useState(false);
+  useEffect(() => { setOcultarSaldoFavorPdf(false); }, [viewData?.Identidad]);
   const [modificandoMes, setModificandoMes] = useState<any>(null);
   const [facturasAjustes, setFacturasAjustes] = useState<Record<string, any>>({});
 
@@ -1147,11 +1149,19 @@ function ContribuyentesPageContent() {
         resumenRows.push(['Monto Multas / Sanciones (Art. 14 / 84–86) Bs.', `Bs. ${totalMultasBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`]);
       }
 
+      const saldoFavorPdf = ocultarSaldoFavorPdf ? 0 : (parseFloat(inm.saldo_favor_bs || viewData.SaldoFavor || 0) || 0);
+
       resumenRows.push(
         ['Base Imponible Bs.', 'Bs. 0,00'],
         ['IVA (16.00%) Bs.', 'Bs. 0,00'],
-        ['Saldo a Favor Bs.', `Bs. -${parseFloat(inm.saldo_favor_bs || viewData.SaldoFavor || 0).toLocaleString('es-VE', { minimumFractionDigits: 2 })}`],
-        ['Total estado de cuenta Bs.', `Bs. ${Math.max(0, totalInm - parseFloat(inm.saldo_favor_bs || viewData.SaldoFavor || 0)).toLocaleString('es-VE', { minimumFractionDigits: 2 })}`]
+      );
+      if (!ocultarSaldoFavorPdf) {
+        resumenRows.push(
+          ['Saldo a Favor Bs.', `Bs. -${saldoFavorPdf.toLocaleString('es-VE', { minimumFractionDigits: 2 })}`],
+        );
+      }
+      resumenRows.push(
+        ['Total estado de cuenta Bs.', `Bs. ${Math.max(0, totalInm - saldoFavorPdf).toLocaleString('es-VE', { minimumFractionDigits: 2 })}`]
       );
 
       resumenRows.forEach(([label, value]) => {
@@ -1175,7 +1185,7 @@ function ContribuyentesPageContent() {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
       doc.text('TOTAL A PAGAR', 14, y);
-      doc.text(`Bs. ${Math.max(0, totalInm - parseFloat(inm.saldo_favor_bs || viewData.SaldoFavor || 0)).toLocaleString('es-VE', { minimumFractionDigits: 2 })}`, 196, y, { align: 'right' });
+      doc.text(`Bs. ${Math.max(0, totalInm - saldoFavorPdf).toLocaleString('es-VE', { minimumFractionDigits: 2 })}`, 196, y, { align: 'right' });
       y += 4;
       doc.line(14, y, 196, y);
       y += 8;
@@ -3260,7 +3270,23 @@ function ContribuyentesPageContent() {
                     <DollarSign className="w-5 h-5 text-red-600" />
                     <h4 className="font-bold text-red-800 text-base">Estado de Cuenta (Deuda Actual)</h4>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <label
+                      className={`flex items-center gap-1.5 cursor-pointer px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                        ocultarSaldoFavorPdf
+                          ? 'bg-amber-100 border-amber-400 text-amber-900'
+                          : 'bg-white hover:bg-amber-50 border-slate-300 text-slate-700'
+                      }`}
+                      title="Si se marca, el PDF del Estado de Cuenta se genera sin mostrar ni descontar el Saldo a Favor / Notas de Crédito"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={ocultarSaldoFavorPdf}
+                        onChange={(e) => setOcultarSaldoFavorPdf(e.target.checked)}
+                        className="w-3.5 h-3.5 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
+                      />
+                      Ocultar Saldo a Favor / NC
+                    </label>
                     <button
                       type="button"
                       onClick={() => imprimirEstadoDeCuenta('agrupado')}
