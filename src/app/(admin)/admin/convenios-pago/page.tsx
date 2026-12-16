@@ -23,14 +23,28 @@ export default function ConveniosPagoPage() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [exportandoReporte, setExportandoReporte] = useState(false);
   const [deletedIds, setDeletedIds] = useState<Record<string, boolean>>({});
+  const [filtroTipo, setFiltroTipo] = useState<'todos' | 'convenios' | 'decretos'>('todos');
 
-  const conveniosVisibles = (convenios || []).filter((c: any) => !deletedIds[String(c.id)]);
+  const esDecreto = (c: any) =>
+    String(c?.numero || '').toUpperCase().startsWith('DEC-') ||
+    String(c?.documento_url || '').includes('"decreto"');
+
+  const conveniosNoEliminados = (convenios || []).filter((c: any) => !deletedIds[String(c.id)]);
+  const totalDecretos = conveniosNoEliminados.filter(esDecreto).length;
+  const totalConveniosOrd = conveniosNoEliminados.length - totalDecretos;
+
+  const conveniosVisibles = conveniosNoEliminados.filter((c: any) => {
+    if (filtroTipo === 'decretos') return esDecreto(c);
+    if (filtroTipo === 'convenios') return !esDecreto(c);
+    return true;
+  });
 
   const handleExportarReporteConvenios = async () => {
     setExportandoReporte(true);
     try {
-      const total = await generarReporteDetalladoConveniosExcel(tcmmv || 0);
-      alert(`Reporte detallado generado con ${total} convenio(s).`);
+      const total = await generarReporteDetalladoConveniosExcel(tcmmv || 0, filtroTipo);
+      const etiqueta = filtroTipo === 'decretos' ? 'decreto(s)' : filtroTipo === 'convenios' ? 'convenio(s) ordinario(s)' : 'convenio(s)';
+      alert(`Reporte detallado generado con ${total} ${etiqueta}.`);
     } catch (err: any) {
       alert('Error generando reporte de convenios: ' + (err?.message || err));
     } finally {
@@ -114,6 +128,20 @@ export default function ConveniosPagoPage() {
 
   const columns = [
     { key: 'numero', header: 'Nro. Convenio' },
+    {
+      key: 'tipo_acuerdo',
+      header: 'Tipo',
+      render: (row: any) =>
+        esDecreto(row) ? (
+          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
+            Decreto
+          </span>
+        ) : (
+          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+            Convenio
+          </span>
+        ),
+    },
     { key: 'contribuyente', header: 'Contribuyente' },
     { key: 'monto_total', header: 'Deuda Refinanciada' },
     { key: 'cuotas', header: 'Cuotas Acordadas' },
@@ -327,6 +355,48 @@ export default function ConveniosPagoPage() {
             <Plus size={16} /> Crear Convenio
           </button>
         </div>
+      </div>
+
+      <div className="flex items-center justify-between flex-wrap gap-3 bg-white p-3 rounded-lg border border-slate-200 shadow-xs">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-bold text-slate-600 uppercase tracking-wide mr-1">Filtrar por tipo:</span>
+          <button
+            type="button"
+            onClick={() => setFiltroTipo('todos')}
+            className={`px-3 py-1.5 rounded-md text-xs font-bold border transition-colors ${
+              filtroTipo === 'todos'
+                ? 'bg-slate-800 text-white border-slate-800'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            Todos ({conveniosNoEliminados.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFiltroTipo('convenios')}
+            className={`px-3 py-1.5 rounded-md text-xs font-bold border transition-colors ${
+              filtroTipo === 'convenios'
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+            }`}
+          >
+            Convenios ({totalConveniosOrd})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFiltroTipo('decretos')}
+            className={`px-3 py-1.5 rounded-md text-xs font-bold border transition-colors ${
+              filtroTipo === 'decretos'
+                ? 'bg-indigo-600 text-white border-indigo-600'
+                : 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
+            }`}
+          >
+            Decretos ({totalDecretos})
+          </button>
+        </div>
+        <span className="text-xs text-slate-500">
+          Mostrando <strong>{conveniosVisibles.length}</strong> registro{conveniosVisibles.length !== 1 ? 's' : ''}
+        </span>
       </div>
 
       <DataTable data={conveniosVisibles} columns={columns} itemsPerPage={10} />

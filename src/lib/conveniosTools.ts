@@ -23,7 +23,10 @@ function parseMonto(val: any): number {
  * con montos pactados, montos actualizados a tasa BCV vigente, pagos aprobados,
  * cuotas pagadas vs pendientes y saldo pendiente real.
  */
-export async function generarReporteDetalladoConveniosExcel(tcmmv: number): Promise<number> {
+export async function generarReporteDetalladoConveniosExcel(
+  tcmmv: number,
+  filtroTipo: 'todos' | 'convenios' | 'decretos' = 'todos'
+): Promise<number> {
   const { data: convsRaw, error: convErr } = await supabase
     .from('convenios')
     .select('*')
@@ -31,9 +34,16 @@ export async function generarReporteDetalladoConveniosExcel(tcmmv: number): Prom
 
   if (convErr) throw new Error('Error consultando convenios: ' + convErr.message);
 
-  const convs = (convsRaw || []).filter(
-    (c: any) => !['Eliminado'].includes(String(c.estado || ''))
-  );
+  const esDecretoConv = (c: any) =>
+    String(c?.numero || '').toUpperCase().startsWith('DEC-') ||
+    String(c?.documento_url || '').includes('"decreto"');
+
+  const convs = (convsRaw || []).filter((c: any) => {
+    if (['Eliminado'].includes(String(c.estado || ''))) return false;
+    if (filtroTipo === 'decretos') return esDecretoConv(c);
+    if (filtroTipo === 'convenios') return !esDecretoConv(c);
+    return true;
+  });
 
   // Recolectar identidades únicas para consultar pagos aprobados (proyección liviana sin comprobante_b64)
   const idSet = new Set<string>();
