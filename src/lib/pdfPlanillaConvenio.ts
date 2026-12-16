@@ -15,6 +15,7 @@ export interface PlanillaConvenioData {
   rebajaCapital?: number;
   porcentajeCondonacion?: number;
   montoTotalBs: number;
+  pagoInicial?: number;
   tasaBcv?: number;
   cuotas: number | string;
   frecuencia?: string;
@@ -24,6 +25,7 @@ export interface PlanillaConvenioData {
   operador?: string;
   cronogramaCuotas?: Array<{
     numero: number;
+    label?: string;
     fecha: string;
     monto: number;
     estado?: string;
@@ -116,16 +118,41 @@ export function generarPlanillaConvenioPDF(data: PlanillaConvenioData) {
 
   // 5. CRONOGRAMA DE CUOTAS
   const cronogramaY = (doc as any).lastAutoTable.finalY + 4;
-  const cronograma = data.cronogramaCuotas || Array.from({ length: numCuotas }, (_, i) => {
-    const d = new Date(data.inicio || new Date());
-    d.setMonth(d.getMonth() + i);
-    return {
-      numero: i + 1,
-      fecha: d.toISOString().slice(0, 10),
-      monto: montoFinalBs / numCuotas,
-      estado: i === 0 && data.tipoPago === 'contado' ? 'Pagado' : 'Pendiente'
-    };
-  });
+  const cronograma = data.cronogramaCuotas || (() => {
+    const start = new Date(data.inicio || new Date());
+    if (data.tipoPago === 'contado' || numCuotas <= 1) {
+      return [{
+        numero: 1,
+        label: 'Pago Único de Contado',
+        fecha: start.toISOString().slice(0, 10),
+        monto: montoFinalBs,
+        estado: data.estado === 'Solvente' || data.estado === 'Pagado' ? 'Pagado' : 'Pendiente'
+      }];
+    }
+    const ini = (data.pagoInicial && data.pagoInicial > 0) ? data.pagoInicial : parseFloat((montoFinalBs * 0.25).toFixed(2));
+    const cuotaMensual = Math.max(0, (montoFinalBs - ini) / numCuotas);
+    const list: Array<{ numero: number; label: string; fecha: string; monto: number; estado: string }> = [
+      {
+        numero: 0,
+        label: 'Cuota Inicial',
+        fecha: start.toISOString().slice(0, 10),
+        monto: ini,
+        estado: data.estado === 'Solvente' || data.estado === 'Pagado' ? 'Pagado' : 'Pendiente'
+      }
+    ];
+    for (let m = 1; m <= numCuotas; m++) {
+      const d = new Date(start);
+      d.setMonth(d.getMonth() + m);
+      list.push({
+        numero: m,
+        label: `Cuota ${m} de ${numCuotas}`,
+        fecha: d.toISOString().slice(0, 10),
+        monto: cuotaMensual,
+        estado: data.estado === 'Solvente' || data.estado === 'Pagado' ? 'Pagado' : 'Pendiente'
+      });
+    }
+    return list;
+  })();
 
   autoTable(doc, {
     startY: cronogramaY,
@@ -134,7 +161,7 @@ export function generarPlanillaConvenioPDF(data: PlanillaConvenioData) {
     headStyles: { fillColor: [22, 101, 52], textColor: [255, 255, 255], fontStyle: 'bold' },
     head: [['CUOTA N°', 'FECHA DE VENCIMIENTO', 'MONTO EN BS', 'ESTADO']],
     body: cronograma.map(c => [
-      `Cuota ${c.numero} de ${numCuotas}`,
+      c.label || (c.numero === 0 ? 'Cuota Inicial' : `Cuota ${c.numero} de ${numCuotas}`),
       c.fecha,
       `Bs. ${c.monto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       c.estado || 'Pendiente'

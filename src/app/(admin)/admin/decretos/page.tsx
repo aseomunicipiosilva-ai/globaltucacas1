@@ -378,7 +378,7 @@ export default function DecretosPage() {
     }
   };
 
-  const handleDescargarPlanilla = (conv: any) => {
+  const handleDescargarPlanilla = async (conv: any) => {
     const rawMonto = parseFloat(String(conv.monto_total || '0').replace(/[^\d.]/g, '')) || 0;
     const inm = conv.inmuebleInfo || {};
     const meta = conv.convenioMeta || {};
@@ -386,6 +386,80 @@ export default function DecretosPage() {
     const codInmuebleFinal = meta.codigo_inmueble || inm.cod_cont || inm.inmueble || 'N/A';
     const direccionFinal = meta.direccion_inmueble || inm.direccion || 'Tucacas Municipio Silva, Falcón';
     const sectorFinal = meta.clasificacion_inmueble || inm.clasificacion || (conv.numero?.startsWith('DEC-') ? 'CONDOMINIO / COMERCIAL' : 'GENERAL');
+
+    const isContado = conv.frecuencia === 'Única' || conv.cuotas === '1' || conv.cuotas === 1 || meta.tipo_pago === 'contado';
+    const nCuotas = isContado ? 1 : (conv.cuotas === 'N/A' || !conv.cuotas ? 1 : (parseInt(String(conv.cuotas)) || 1));
+    const isSolvente = ['Solvente', 'Pagado', 'Liquidado', 'Condonado'].includes(String(conv.estado || ''));
+    const tasaPactada = parseFloat(String(meta.tasa_aplicada || conv.tasa_bcv || '0')) || 0;
+    const indexar = (base: number, pagada: boolean) =>
+      (!pagada && tasaPactada > 0 && tcmmv > 0)
+        ? parseFloat(((base / tasaPactada) * tcmmv).toFixed(2))
+        : parseFloat(base.toFixed(2));
+
+    // Consultar cuotas realmente pagadas en pagos_reportados para reflejar estatus real
+    const cuotasPagadasSet = new Set<string>();
+    try {
+      const idClean = String(conv.identidad || '').replace(/-/g, '').toUpperCase();
+      const idVariants = Array.from(new Set([conv.identidad, idClean].filter(Boolean)));
+      if (idVariants.length > 0) {
+        const { data: pagosC } = await supabase
+          .from('pagos_reportados')
+          .select('id, estado, monto, referencia, cuotas:detalles->cuotas, convenio_numero:detalles->>convenio_numero, tipo_pago:detalles->>tipo_pago, cuota_pagada:detalles->>cuota_pagada, concepto:detalles->>concepto')
+          .in('identidad', idVariants)
+          .in('estado', ['Aprobado', 'Conciliado']);
+        for (const p of pagosC || []) {
+          const cList = Array.isArray((p as any).cuotas) ? (p as any).cuotas : [];
+          for (const cq of cList) {
+            cuotasPagadasSet.add(`${cq.convId}_${cq.cuotaId}`);
+          }
+          if ((p as any).convenio_numero === conv.numero && ((p as any).tipo_pago === 'contado' || (p as any).cuota_pagada === 'Total' || String((p as any).concepto || '').toLowerCase().includes('contado'))) {
+            cuotasPagadasSet.add(`${conv.id}_1`);
+            cuotasPagadasSet.add(`${conv.numero}_1`);
+          }
+        }
+      }
+    } catch {}
+
+    const startDate = new Date(conv.inicio || meta.inicio || new Date());
+    const pagoIniBase = parseFloat(String(meta.pago_inicial || '0')) || (nCuotas > 1 ? rawMonto * 0.25 : rawMonto);
+    const cuotaRestBase = nCuotas > 1 ? Math.max(0, (rawMonto - pagoIniBase) / nCuotas) : rawMonto;
+
+    const cronogramaCuotas: Array<{ numero: number; label: string; fecha: string; monto: number; estado: string }> = [];
+    if (isContado) {
+      const pag = isSolvente || cuotasPagadasSet.has(`${conv.id}_1`) || cuotasPagadasSet.has(`${conv.numero}_1`);
+      cronogramaCuotas.push({
+        numero: 1,
+        label: 'Pago Único de Contado',
+        fecha: startDate.toISOString().slice(0, 10),
+        monto: indexar(rawMonto, pag),
+        estado: pag ? 'Pagado' : 'Pendiente'
+      });
+    } else {
+      const iniPag = isSolvente || cuotasPagadasSet.has(`${conv.id}_0`) || cuotasPagadasSet.has(`${conv.numero}_0`);
+      cronogramaCuotas.push({
+        numero: 0,
+        label: 'Cuota Inicial',
+        fecha: startDate.toISOString().slice(0, 10),
+        monto: indexar(pagoIniBase, iniPag),
+        estado: iniPag ? 'Pagado' : 'Pendiente'
+      });
+      for (let m = 1; m <= nCuotas; m++) {
+        const dueDate = new Date(startDate);
+        dueDate.setMonth(dueDate.getMonth() + m);
+        const pag = isSolvente || cuotasPagadasSet.has(`${conv.id}_${m}`) || cuotasPagadasSet.has(`${conv.numero}_${m}`);
+        cronogramaCuotas.push({
+          numero: m,
+          label: `Cuota ${m} de ${nCuotas}`,
+          fecha: dueDate.toISOString().slice(0, 10),
+          monto: indexar(cuotaRestBase, pag),
+          estado: pag ? 'Pagado' : 'Pendiente'
+        });
+      }
+    }
+
+    const totalActualizado = parseFloat(cronogramaCuotas.reduce((s, c) => s + c.monto, 0).toFixed(2));
+    const capOrigBase = parseFloat(String(meta.capital_original || (rawMonto * 2))) || (rawMonto * 2);
+    const rebajaBase = parseFloat(String(meta.rebaja_capital || rawMonto)) || rawMonto;
 
     generarPlanillaConvenioPDF({
       numero: conv.numero,
@@ -397,15 +471,18 @@ export default function DecretosPage() {
       correo: inm.correo_electronico || 'N/A',
       sector: sectorFinal,
       codigoInmueble: codInmuebleFinal,
-      capitalOriginal: meta.capital_original || (rawMonto * 2),
-      rebajaCapital: meta.rebaja_capital || rawMonto,
-      montoTotalBs: rawMonto,
-      cuotas: conv.cuotas === 'N/A' ? 1 : (parseInt(String(conv.cuotas)) || 1),
-      frecuencia: conv.frecuencia || (conv.cuotas === '1' || conv.cuotas === 1 ? 'Única' : 'Mensual'),
+      capitalOriginal: indexar(capOrigBase, isSolvente),
+      rebajaCapital: indexar(rebajaBase, isSolvente),
+      montoTotalBs: totalActualizado,
+      pagoInicial: pagoIniBase,
+      tasaBcv: tcmmv || tasaPactada || undefined,
+      cuotas: nCuotas,
+      frecuencia: conv.frecuencia || (isContado ? 'Única' : 'Mensual'),
       inicio: conv.inicio || meta.inicio || new Date().toISOString().slice(0, 10),
       estado: conv.estado || 'Al Día',
-      tipoPago: (conv.cuotas === '1' || conv.cuotas === 1 || meta.tipo_pago === 'contado') ? 'contado' : 'fraccionado',
-      operador: getLoggedUser()
+      tipoPago: isContado ? 'contado' : 'fraccionado',
+      operador: getLoggedUser(),
+      cronogramaCuotas
     });
   };
 
