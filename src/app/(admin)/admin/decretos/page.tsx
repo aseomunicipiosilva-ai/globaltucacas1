@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search, FileCheck, CheckCircle2, XCircle, Calculator, X, RotateCcw, CreditCard, UserCheck } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { useAppContext } from '@/store/AppContext';
 import { generarPlanillaConvenioPDF } from '@/lib/pdfPlanillaConvenio';
 import { ReciboImprimible } from '@/components/ReciboImprimible';
 import { Printer } from 'lucide-react';
@@ -19,6 +20,7 @@ const bancosVenezuela = [
 
 export default function DecretosPage() {
   const router = useRouter();
+  const { tcmmv } = useAppContext();
   const [searchTerm, setSearchTerm] = useState('');
   const [decretosActivos, setDecretosActivos] = useState<any[]>([]);
   const [loadingDecretos, setLoadingDecretos] = useState(false);
@@ -1319,7 +1321,23 @@ export default function DecretosPage() {
                       <td className="px-3 py-3 font-semibold text-slate-700">{conv.identidad}</td>
                       <td className="px-4 py-3 font-medium text-slate-800">{conv.contribuyente}</td>
                       <td className="px-4 py-3 font-black text-emerald-700">
-                        {conv.monto_total}
+                        {(() => {
+                          const rawTotal = parseFloat(String(conv.monto_total || '0').replace(/[^\d.]/g, '')) || 0;
+                          const tasaPact = parseFloat(String(conv.convenioMeta?.tasa_aplicada || conv.tasa_bcv || '0')) || 0;
+                          const esSolvente = ['Solvente', 'Pagado', 'Liquidado', 'Condonado'].includes(String(conv.estado || ''));
+                          if (!esSolvente && rawTotal > 0 && tasaPact > 0 && tcmmv > 0 && Math.abs(tcmmv - tasaPact) > 0.01) {
+                            const actualizado = parseFloat(((rawTotal / tasaPact) * tcmmv).toFixed(2));
+                            return (
+                              <div>
+                                <div>Bs. {actualizado.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
+                                <div className="text-[10px] font-medium text-slate-500">
+                                  Pactado: Bs. {rawTotal.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Tasa {tasaPact.toFixed(2)})
+                                </div>
+                              </div>
+                            );
+                          }
+                          return conv.monto_total;
+                        })()}
                       </td>
                       <td className="px-4 py-3 text-slate-600">
                         {conv.cuotas === '1' || conv.cuotas === 1 ? 'Contado (1)' : `${conv.cuotas} (${conv.frecuencia || 'Mensual'})`}

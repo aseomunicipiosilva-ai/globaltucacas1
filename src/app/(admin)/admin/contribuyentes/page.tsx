@@ -1040,12 +1040,18 @@ function ContribuyentesPageContent() {
           const startDate = new Date(conv.inicio || conv.created_at || new Date());
 
           let cuotaInicialPactada = 0;
+          let tasaPactadaConv = parseFloat(String(conv.tasa_bcv || conv.tasa || '0')) || 0;
           if (conv.documento_url && conv.documento_url.startsWith('meta:')) {
             try {
               const meta = JSON.parse(conv.documento_url.slice(5));
               if (meta.pago_inicial) cuotaInicialPactada = parseFloat(meta.pago_inicial) || 0;
+              if (meta.tasa_aplicada) tasaPactadaConv = parseFloat(meta.tasa_aplicada) || tasaPactadaConv;
             } catch (e) { }
           }
+          const indexarCuotaConv = (base: number) =>
+            (tasaPactadaConv > 0 && tcmmv > 0)
+              ? parseFloat(((base / tasaPactadaConv) * tcmmv).toFixed(2))
+              : parseFloat(base.toFixed(2));
 
           let pagoInicialCobradoReal = false;
           let pagoInicialPagado = 0;
@@ -1070,13 +1076,14 @@ function ContribuyentesPageContent() {
             const keyIni1 = `${conv.id}_0`;
             const keyIni2 = `${conv.numero}_0`;
             if (!cuotasPagadasSet.has(keyIni1) && !cuotasPagadasSet.has(keyIni2)) {
+              const mIniIdx = indexarCuotaConv(montoInicial);
               cuotasConvenioPendientes.push({
                 convNum: conv.numero,
                 cuotaLabel: 'Cuota Inicial',
                 fecha: startDate.toISOString().slice(0, 10),
-                monto: montoInicial
+                monto: mIniIdx
               });
-              totalCuotasConvenioBs += montoInicial;
+              totalCuotasConvenioBs += mIniIdx;
             }
           }
 
@@ -1086,7 +1093,8 @@ function ContribuyentesPageContent() {
             if (!cuotasPagadasSet.has(key1) && !cuotasPagadasSet.has(key2)) {
               const dueDate = new Date(startDate);
               dueDate.setMonth(dueDate.getMonth() + m);
-              const mEsta = (conv.frecuencia === 'Única') ? totalBs : montoCuotaRestante;
+              const mEstaBase = (conv.frecuencia === 'Única') ? totalBs : montoCuotaRestante;
+              const mEsta = indexarCuotaConv(mEstaBase);
               const lbl = (conv.frecuencia === 'Única') ? 'Pago Único de Contado' : `Cuota ${m} de ${cuotasMensualesCount}`;
               cuotasConvenioPendientes.push({
                 convNum: conv.numero,
@@ -3620,12 +3628,18 @@ function ContribuyentesPageContent() {
                   const startDate = new Date(conv.inicio || conv.created_at || new Date());
 
                   let cuotaInicialPactada = 0;
+                  let tasaPactadaModal = parseFloat(String(conv.tasa_bcv || conv.tasa || '0')) || 0;
                   if (conv.documento_url && conv.documento_url.startsWith('meta:')) {
                     try {
                       const meta = JSON.parse(conv.documento_url.slice(5));
                       if (meta.pago_inicial) cuotaInicialPactada = parseFloat(meta.pago_inicial) || 0;
+                      if (meta.tasa_aplicada) tasaPactadaModal = parseFloat(meta.tasa_aplicada) || tasaPactadaModal;
                     } catch (e) { }
                   }
+                  const indexarCuotaModal = (base: number, pagada: boolean) =>
+                    (!pagada && tasaPactadaModal > 0 && tcmmv > 0)
+                      ? parseFloat(((base / tasaPactadaModal) * tcmmv).toFixed(2))
+                      : parseFloat(base.toFixed(2));
 
                   let pagoInicialCobradoReal = false;
                   let pagoInicialPagado = 0;
@@ -3650,12 +3664,13 @@ function ContribuyentesPageContent() {
                   if (conv.frecuencia !== 'Única') {
                     const keyIni1 = `${conv.id}_0`;
                     const keyIni2 = `${conv.numero}_0`;
+                    const iniPagado = isSolvente || cuotasPagadasSet.has(keyIni1) || cuotasPagadasSet.has(keyIni2);
                     cuotasList.push({
                       id: 0,
                       label: 'Cuota Inicial',
                       fecha: startDate.toISOString().slice(0, 10),
-                      monto: montoInicial,
-                      pagado: isSolvente || cuotasPagadasSet.has(keyIni1) || cuotasPagadasSet.has(keyIni2)
+                      monto: indexarCuotaModal(montoInicial, iniPagado),
+                      pagado: iniPagado
                     });
                   }
 
@@ -3664,14 +3679,15 @@ function ContribuyentesPageContent() {
                     const key2 = `${conv.numero}_${m}`;
                     const dueDate = new Date(startDate);
                     dueDate.setMonth(dueDate.getMonth() + m);
-                    const mEsta = (conv.frecuencia === 'Única') ? totalBs : montoCuotaRestante;
+                    const mEstaBase = (conv.frecuencia === 'Única') ? totalBs : montoCuotaRestante;
                     const lbl = (conv.frecuencia === 'Única') ? 'Pago Único de Contado' : `Cuota ${m} de ${cuotasMensualesCount}`;
+                    const cuotaPagada = isSolvente || cuotasPagadasSet.has(key1) || cuotasPagadasSet.has(key2);
                     cuotasList.push({
                       id: m,
                       label: lbl,
                       fecha: dueDate.toISOString().slice(0, 10),
-                      monto: mEsta,
-                      pagado: isSolvente || cuotasPagadasSet.has(key1) || cuotasPagadasSet.has(key2)
+                      monto: indexarCuotaModal(mEstaBase, cuotaPagada),
+                      pagado: cuotaPagada
                     });
                   }
 
