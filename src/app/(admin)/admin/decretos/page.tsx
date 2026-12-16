@@ -389,7 +389,8 @@ export default function DecretosPage() {
     const direccionFinal = meta.direccion_inmueble || inm.direccion || 'Tucacas Municipio Silva, Falcón';
     const sectorFinal = meta.clasificacion_inmueble || inm.clasificacion || (conv.numero?.startsWith('DEC-') ? 'CONDOMINIO / COMERCIAL' : 'GENERAL');
 
-    const isContado = conv.frecuencia === 'Única' || conv.cuotas === '1' || conv.cuotas === 1 || meta.tipo_pago === 'contado';
+    const isFraccionadoMeta = meta.tipo_pago === 'fraccionado' || (parseFloat(String(meta.pago_inicial || '0')) > 0 && conv.frecuencia !== 'Única');
+    const isContado = !isFraccionadoMeta && (conv.frecuencia === 'Única' || conv.cuotas === '1' || conv.cuotas === 1 || meta.tipo_pago === 'contado');
     const nCuotas = isContado ? 1 : (conv.cuotas === 'N/A' || !conv.cuotas ? 1 : (parseInt(String(conv.cuotas)) || 1));
     const isSolvente = ['Solvente', 'Pagado', 'Liquidado', 'Condonado'].includes(String(conv.estado || ''));
     const tasaPactada = parseFloat(String(meta.tasa_aplicada || conv.tasa_bcv || '0')) || 0;

@@ -132,11 +132,15 @@ export async function generarReporteDetalladoConveniosExcel(
   for (const conv of convs) {
     const meta = parseMeta(conv);
     const totalBase = parseMonto(conv.monto_total);
+    const isFraccionadoMeta =
+      meta.tipo_pago === 'fraccionado' ||
+      (parseFloat(String(meta.pago_inicial || '0')) > 0 && conv.frecuencia !== 'Única');
     const isContado =
-      conv.frecuencia === 'Única' ||
-      conv.cuotas === '1' ||
-      conv.cuotas === 1 ||
-      meta.tipo_pago === 'contado';
+      !isFraccionadoMeta &&
+      (conv.frecuencia === 'Única' ||
+        conv.cuotas === '1' ||
+        conv.cuotas === 1 ||
+        meta.tipo_pago === 'contado');
     const nCuotas = isContado ? 1 : parseInt(String(conv.cuotas || '1')) || 1;
     const isSolvente = ['Solvente', 'Pagado', 'Liquidado', 'Condonado'].includes(
       String(conv.estado || '')

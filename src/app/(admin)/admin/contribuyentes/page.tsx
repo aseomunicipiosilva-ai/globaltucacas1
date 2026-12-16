@@ -1036,20 +1036,17 @@ function ContribuyentesPageContent() {
 
         viewConvenios.forEach((conv: any) => {
           if (['Solvente', 'Pagado', 'Anulado', 'Liquidado', 'Condonado', 'Rechazado', 'Cancelado', 'Reversado'].includes(conv.estado)) return;
-          const isContado = conv.frecuencia === 'Única' || conv.cuotas === '1' || conv.cuotas === 1;
+          let convMetaPdf: any = {};
+          if (conv.documento_url && conv.documento_url.startsWith('meta:')) {
+            try { convMetaPdf = JSON.parse(conv.documento_url.slice(5)); } catch (e) { }
+          }
+          const cuotaInicialPactada = parseFloat(convMetaPdf.pago_inicial || '0') || 0;
+          const tasaPactadaConv = parseFloat(String(convMetaPdf.tasa_aplicada || conv.tasa_bcv || conv.tasa || '0')) || 0;
+          const isFraccionadoPdf = convMetaPdf.tipo_pago === 'fraccionado' || (cuotaInicialPactada > 0 && conv.frecuencia !== 'Única');
+          const isContado = !isFraccionadoPdf && (conv.frecuencia === 'Única' || conv.cuotas === '1' || conv.cuotas === 1);
           const totalBs = parseFloat(String(conv.monto_total || '0').replace(/[^\d.]/g, '')) || 0;
           const nCuotas = isContado ? 1 : (conv.cuotas === 'N/A' || !conv.cuotas ? 1 : (parseInt(String(conv.cuotas)) || 1));
           const startDate = new Date(conv.inicio || conv.created_at || new Date());
-
-          let cuotaInicialPactada = 0;
-          let tasaPactadaConv = parseFloat(String(conv.tasa_bcv || conv.tasa || '0')) || 0;
-          if (conv.documento_url && conv.documento_url.startsWith('meta:')) {
-            try {
-              const meta = JSON.parse(conv.documento_url.slice(5));
-              if (meta.pago_inicial) cuotaInicialPactada = parseFloat(meta.pago_inicial) || 0;
-              if (meta.tasa_aplicada) tasaPactadaConv = parseFloat(meta.tasa_aplicada) || tasaPactadaConv;
-            } catch (e) { }
-          }
           const indexarCuotaConv = (base: number) =>
             (tasaPactadaConv > 0 && tcmmv > 0)
               ? parseFloat(((base / tasaPactadaConv) * tcmmv).toFixed(2))
@@ -3648,20 +3645,17 @@ function ContribuyentesPageContent() {
                   .filter((conv: any) => !['Anulado', 'Rechazado', 'Cancelado', 'Reversado', 'Condonado'].includes(conv.estado))
                   .map((conv: any) => {
                   const isSolvente = conv.estado === 'Solvente' || conv.estado === 'Pagado' || conv.estado === 'Liquidado';
-                  const isContado = conv.frecuencia === 'Única' || conv.cuotas === '1' || conv.cuotas === 1;
+                  let convMetaModal: any = {};
+                  if (conv.documento_url && conv.documento_url.startsWith('meta:')) {
+                    try { convMetaModal = JSON.parse(conv.documento_url.slice(5)); } catch (e) { }
+                  }
+                  const cuotaInicialPactada = parseFloat(convMetaModal.pago_inicial || '0') || 0;
+                  const tasaPactadaModal = parseFloat(String(convMetaModal.tasa_aplicada || conv.tasa_bcv || conv.tasa || '0')) || 0;
+                  const isFraccionadoModal = convMetaModal.tipo_pago === 'fraccionado' || (cuotaInicialPactada > 0 && conv.frecuencia !== 'Única');
+                  const isContado = !isFraccionadoModal && (conv.frecuencia === 'Única' || conv.cuotas === '1' || conv.cuotas === 1);
                   const totalBs = parseFloat(String(conv.monto_total || '0').replace(/[^\d.]/g, '')) || 0;
                   const nCuotas = isContado ? 1 : (conv.cuotas === 'N/A' || !conv.cuotas ? 1 : (parseInt(String(conv.cuotas)) || 1));
                   const startDate = new Date(conv.inicio || conv.created_at || new Date());
-
-                  let cuotaInicialPactada = 0;
-                  let tasaPactadaModal = parseFloat(String(conv.tasa_bcv || conv.tasa || '0')) || 0;
-                  if (conv.documento_url && conv.documento_url.startsWith('meta:')) {
-                    try {
-                      const meta = JSON.parse(conv.documento_url.slice(5));
-                      if (meta.pago_inicial) cuotaInicialPactada = parseFloat(meta.pago_inicial) || 0;
-                      if (meta.tasa_aplicada) tasaPactadaModal = parseFloat(meta.tasa_aplicada) || tasaPactadaModal;
-                    } catch (e) { }
-                  }
                   const indexarCuotaModal = (base: number, pagada: boolean) =>
                     (!pagada && tasaPactadaModal > 0 && tcmmv > 0)
                       ? parseFloat(((base / tasaPactadaModal) * tcmmv).toFixed(2))
