@@ -1,9 +1,10 @@
 'use client';
 import React, { useState, useEffect } from 'react';
 import { DataTable } from '@/components/DataTable';
-import { Handshake, FileEdit, Plus, X, Search, Upload } from 'lucide-react';
+import { Handshake, FileEdit, Plus, X, Search, Upload, Download, Trash2 } from 'lucide-react';
 import { useAppContext } from '@/store/AppContext';
 import { supabase } from '@/lib/supabase';
+import { generarReporteDetalladoConveniosExcel, eliminarConvenioConReasignacion } from '@/lib/conveniosTools';
 
 export default function ConveniosPagoPage() {
   const { convenios, inmuebles, recibos, tcmmv } = useAppContext();
@@ -20,6 +21,39 @@ export default function ConveniosPagoPage() {
   const [listaCuotas, setListaCuotas] = useState<any[]>([]);
   
   const [isProcessing, setIsProcessing] = useState(false);
+  const [exportandoReporte, setExportandoReporte] = useState(false);
+  const [deletedIds, setDeletedIds] = useState<Record<string, boolean>>({});
+
+  const conveniosVisibles = (convenios || []).filter((c: any) => !deletedIds[String(c.id)]);
+
+  const handleExportarReporteConvenios = async () => {
+    setExportandoReporte(true);
+    try {
+      const total = await generarReporteDetalladoConveniosExcel(tcmmv || 0);
+      alert(`Reporte detallado generado con ${total} convenio(s).`);
+    } catch (err: any) {
+      alert('Error generando reporte de convenios: ' + (err?.message || err));
+    } finally {
+      setExportandoReporte(false);
+    }
+  };
+
+  const handleEliminarConvenioRow = async (row: any) => {
+    try {
+      const res = await eliminarConvenioConReasignacion(row);
+      if (res.cancelled || !res.ok) return;
+      setDeletedIds((prev) => ({ ...prev, [String(row.id)]: true }));
+      alert(
+        `Convenio ${row.numero} eliminado exitosamente.\n` +
+        `• Pagos aprobados verificados: Bs. ${res.totalPagadoBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })}\n` +
+        `• Meses cubiertos (Pagado): ${res.mesesPagados}\n` +
+        `• Meses reasignados (Pendiente): ${res.mesesPendientes}\n` +
+        `• Motivo registrado en Auditoría: "${res.motivo}"`
+      );
+    } catch (err: any) {
+      alert('Error eliminando convenio: ' + (err?.message || err));
+    }
+  };
 
   // Generar cuotas por defecto cuando cambian los parámetros
   useEffect(() => {
@@ -97,11 +131,19 @@ export default function ConveniosPagoPage() {
         >
           <FileEdit size={14} /> Cuotas
         </button>
-        {row.documento_url && (
+        {row.documento_url && !String(row.documento_url).startsWith('meta:') && (
           <a href={row.documento_url} target="_blank" rel="noreferrer" className="text-blue-600 hover:text-blue-800 text-xs flex items-center gap-1">
             <Handshake size={14} /> PDF
           </a>
         )}
+        <button
+          type="button"
+          onClick={() => handleEliminarConvenioRow(row)}
+          className="text-rose-600 hover:text-rose-800 hover:bg-rose-50 px-2 py-0.5 rounded text-xs font-semibold flex items-center gap-1 border border-rose-200 transition-colors"
+          title="Eliminar convenio y reasignar meses no pagados"
+        >
+          <Trash2 size={13} /> Eliminar
+        </button>
       </div>
     ) }
   ];
@@ -268,15 +310,26 @@ export default function ConveniosPagoPage() {
             Convenios de Pago (Refinanciamiento)
           </h1>
         </div>
-        <button 
-          onClick={() => setIsModalOpen(true)}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-sm font-medium flex items-center gap-2 transition-colors"
-        >
-          <Plus size={16} /> Crear Convenio
-        </button>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            onClick={handleExportarReporteConvenios}
+            disabled={exportandoReporte}
+            className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-2 rounded-md text-sm font-medium flex items-center gap-2 transition-colors shadow-xs"
+          >
+            <Download size={16} />
+            {exportandoReporte ? 'Generando Reporte...' : 'Reporte Detallado (Excel)'}
+          </button>
+          <button 
+            onClick={() => setIsModalOpen(true)}
+            className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-sm font-medium flex items-center gap-2 transition-colors"
+          >
+            <Plus size={16} /> Crear Convenio
+          </button>
+        </div>
       </div>
 
-      <DataTable data={convenios} columns={columns} itemsPerPage={10} />
+      <DataTable data={conveniosVisibles} columns={columns} itemsPerPage={10} />
 
       {isModalOpen && (
         <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center z-50 p-4 overflow-y-auto">

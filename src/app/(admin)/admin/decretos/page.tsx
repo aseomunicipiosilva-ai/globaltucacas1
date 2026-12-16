@@ -7,7 +7,8 @@ import { useAppContext } from '@/store/AppContext';
 import { generarPlanillaConvenioPDF } from '@/lib/pdfPlanillaConvenio';
 import { ReciboImprimible } from '@/components/ReciboImprimible';
 import { Printer } from 'lucide-react';
-import { Download, FileText } from 'lucide-react';
+import { Download, FileText, Trash2 } from 'lucide-react';
+import { generarReporteDetalladoConveniosExcel, eliminarConvenioConReasignacion } from '@/lib/conveniosTools';
 
 const bancosVenezuela = [
   '100% Banco', 'Bancamiga', 'Bancaribe', 'Banco Activo', 'Banco Agrícola de Venezuela',
@@ -27,6 +28,7 @@ export default function DecretosPage() {
   const [filterDecretos, setFilterDecretos] = useState('');
   const [ultimoConvenioProcesado, setUltimoConvenioProcesado] = useState<any>(null);
   const [reciboModalData, setReciboModalData] = useState<any>(null);
+  const [exportandoReporte, setExportandoReporte] = useState(false);
 
   const fetchDecretosActivos = async () => {
     setLoadingDecretos(true);
@@ -1324,7 +1326,26 @@ export default function DecretosPage() {
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <button
+              type="button"
+              onClick={async () => {
+                setExportandoReporte(true);
+                try {
+                  const total = await generarReporteDetalladoConveniosExcel(tcmmv || 0);
+                  alert(`Reporte detallado generado con ${total} convenio(s).`);
+                } catch (err: any) {
+                  alert('Error generando reporte de convenios: ' + (err?.message || err));
+                } finally {
+                  setExportandoReporte(false);
+                }
+              }}
+              disabled={exportandoReporte}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 transition-colors shadow-xs"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {exportandoReporte ? 'Generando...' : 'Reporte Detallado (Excel)'}
+            </button>
             <div className="relative">
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
@@ -1447,12 +1468,23 @@ export default function DecretosPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleAnularConvenio({
-                              id: conv.inmuebleInfo?.id || null,
-                              identidad: conv.identidad,
-                              contribuyente: conv.contribuyente
-                            })}
-                            title="Anular Convenio y restaurar facturas"
+                            onClick={async () => {
+                              try {
+                                const res = await eliminarConvenioConReasignacion(conv);
+                                if (res.cancelled || !res.ok) return;
+                                alert(
+                                  `Convenio ${conv.numero} eliminado exitosamente.\n` +
+                                  `• Pagos aprobados verificados: Bs. ${res.totalPagadoBs.toLocaleString('es-VE', { minimumFractionDigits: 2 })}\n` +
+                                  `• Meses cubiertos (Pagado): ${res.mesesPagados}\n` +
+                                  `• Meses reasignados (Pendiente): ${res.mesesPendientes}\n` +
+                                  `• Motivo registrado en Auditoría: "${res.motivo}"`
+                                );
+                                fetchDecretosActivos();
+                              } catch (err: any) {
+                                alert('Error eliminando convenio: ' + (err?.message || err));
+                              }
+                            }}
+                            title="Eliminar Convenio (Clave Master + Nota) y reasignar meses no pagados"
                             className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-medium text-red-600 hover:bg-red-50 transition-colors border border-red-200"
                           >
                             <RotateCcw className="w-3 h-3" />
