@@ -1331,12 +1331,13 @@ export default function CajaPage() {
             return alert(`⚠️ ADVERTENCIA: La referencia "${t.referencia.trim()}" ya fue registrada previamente en el sistema.`);
           }
         }
-        const transferido = transferenciasMultiples.reduce((acc, t) => acc + (parseFloat(t.monto) || 0), 0);
-        if (transferido < finalTotal) {
+        const transferido = parseFloat(transferenciasMultiples.reduce((acc, t) => acc + (parseFloat(t.monto) || 0), 0).toFixed(2));
+        const finalTotalRounded = parseFloat(finalTotal.toFixed(2));
+        if (transferido < finalTotalRounded - 0.01) {
           esAbono = true;
           montoReal = transferido;
-        } else if (transferido > finalTotal) {
-          saldoAFavorNuevo = transferido - finalTotal;
+        } else if (transferido > finalTotalRounded + 0.01) {
+          saldoAFavorNuevo = parseFloat((transferido - finalTotalRounded).toFixed(2));
           montoReal = transferido;
         } else {
           montoReal = transferido;
@@ -1363,14 +1364,15 @@ export default function CajaPage() {
         if (!isPagoMultiple && !comprobante) {
           return alert("Debe adjuntar el comprobante de pago de la transferencia.");
         }
-        const transferido = parseFloat(montoTransferido);
+        const transferido = parseFloat(parseFloat(montoTransferido).toFixed(2));
         if (isNaN(transferido) || transferido <= 0) return alert("Debe ingresar un monto transferido válido.");
+        const finalTotalRounded = parseFloat(finalTotal.toFixed(2));
         
-        if (transferido < finalTotal || isPagoMultiple) {
+        if (transferido < finalTotalRounded - 0.01 || isPagoMultiple) {
           esAbono = true;
           montoReal = transferido;
-        } else if (transferido > finalTotal) {
-          saldoAFavorNuevo = transferido - finalTotal;
+        } else if (transferido > finalTotalRounded + 0.01) {
+          saldoAFavorNuevo = parseFloat((transferido - finalTotalRounded).toFixed(2));
           montoReal = transferido;
         } else {
           montoReal = transferido;
