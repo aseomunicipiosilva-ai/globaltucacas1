@@ -201,9 +201,9 @@ export async function generarReporteDetalladoConveniosExcel(
 
     const pagoIniBase =
       parseFloat(String(meta.pago_inicial || '0')) ||
-      (nCuotas > 1 ? totalBase * 0.25 : totalBase);
+      (!isContado ? totalBase * 0.25 : totalBase);
     const cuotaRestBase =
-      nCuotas > 1 ? Math.max(0, (totalBase - pagoIniBase) / nCuotas) : totalBase;
+      !isContado ? Math.max(0, (totalBase - pagoIniBase) / nCuotas) : totalBase;
 
     let cuotasPagadasCount = 0;
     let cuotasPendientesCount = 0;

@@ -424,8 +424,8 @@ export default function DecretosPage() {
     } catch {}
 
     const startDate = new Date(conv.inicio || meta.inicio || new Date());
-    const pagoIniBase = parseFloat(String(meta.pago_inicial || '0')) || (nCuotas > 1 ? rawMonto * 0.25 : rawMonto);
-    const cuotaRestBase = nCuotas > 1 ? Math.max(0, (rawMonto - pagoIniBase) / nCuotas) : rawMonto;
+    const pagoIniBase = parseFloat(String(meta.pago_inicial || '0')) || (!isContado ? rawMonto * 0.25 : rawMonto);
+    const cuotaRestBase = !isContado ? Math.max(0, (rawMonto - pagoIniBase) / nCuotas) : rawMonto;
 
     const cronogramaCuotas: Array<{ numero: number; label: string; fecha: string; monto: number; estado: string }> = [];
     if (isContado) {

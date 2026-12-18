@@ -61,13 +61,15 @@ export function generarPlanillaConvenioPDF(data: PlanillaConvenioData) {
   doc.setTextColor(30, 41, 59);
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'bold');
-  doc.text(`N° CONVENIO: ${String(data.numero || 'DEC-000000')}`, margin, 40);
-  doc.text(`DECRETO APLICADO: ${String(data.decreto || 'Decreto de Regularización Fiscal 2026')}`, margin + 65, 40);
-  doc.text(`FECHA: ${String(data.inicio || new Date().toISOString().slice(0, 10))}`, pageWidth - margin, 40, { align: 'right' });
+  doc.text(`N° CONVENIO: ${String(data.numero || 'DEC-000000')}`, margin, 39.5);
+  doc.text(`FECHA: ${String(data.inicio || new Date().toISOString().slice(0, 10))}`, pageWidth - margin, 39.5, { align: 'right' });
+  doc.setFontSize(8);
+  doc.setFont('helvetica', 'normal');
+  doc.text(`DECRETO APLICADO: ${String(data.decreto || 'Decreto de Regularización Fiscal 2026')}`, margin, 44.5);
 
   // 3. DATOS DEL CONTRIBUYENTE
   autoTable(doc, {
-    startY: 44,
+    startY: 48,
     theme: 'grid',
     styles: { fontSize: 8, cellPadding: 2, textColor: [30, 41, 59] },
     headStyles: { fillColor: [240, 253, 244], textColor: [21, 128, 61], fontStyle: 'bold' },
@@ -107,7 +109,7 @@ export function generarPlanillaConvenioPDF(data: PlanillaConvenioData) {
       ['Condonación de Accesorios, Multas e Intereses:', '100% Condonado'],
       ['Rebaja Total Aplicada al Contribuyente:', `- Bs. ${rebajaCap.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`],
       ['MONTO TOTAL RELIQUIDADO A PAGAR:', montoFinalBs === 0 ? 'Bs. 0,00 (SOLVENTE POR CONDONACIÓN TOTAL)' : `Bs. ${montoFinalBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`],
-      ['Modalidad de Cancelación:', montoFinalBs === 0 ? 'EXONERACIÓN TOTAL 100% (SIN SALDO PENDIENTE)' : (data.tipoPago === 'contado' || numCuotas === 1 ? 'PAGO ÚNICO DE CONTADO' : `FRACCIONADO EN ${numCuotas} CUOTAS (${data.frecuencia || 'Mensual'})`)]
+      ['Modalidad de Cancelación:', montoFinalBs === 0 ? 'EXONERACIÓN TOTAL 100% (SIN SALDO PENDIENTE)' : (data.tipoPago === 'contado' ? 'PAGO ÚNICO DE CONTADO' : `FRACCIONADO (CUOTA INICIAL + ${numCuotas} ${numCuotas === 1 ? 'CUOTA' : 'CUOTAS'} ${(data.frecuencia || 'Mensual').toUpperCase()})`)]
     ],
     columnStyles: {
       0: { cellWidth: 80, fontStyle: 'bold', fillColor: [248, 250, 252] },
@@ -120,7 +122,7 @@ export function generarPlanillaConvenioPDF(data: PlanillaConvenioData) {
   const cronogramaY = (doc as any).lastAutoTable.finalY + 4;
   const cronograma = data.cronogramaCuotas || (() => {
     const start = new Date(data.inicio || new Date());
-    if (data.tipoPago === 'contado' || numCuotas <= 1) {
+    if (data.tipoPago === 'contado') {
       return [{
         numero: 1,
         label: 'Pago Único de Contado',
