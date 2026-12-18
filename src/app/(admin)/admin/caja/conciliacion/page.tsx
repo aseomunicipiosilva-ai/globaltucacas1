@@ -969,10 +969,12 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
               await supabase.from('facturas').update({ estado: 'Pagado' }).in('referencia', recibos);
             }
             
-            // Si pago mas de la deuda, solo el excedente real va a saldo a favor (evitando doble acreditación al editar un pago ya aprobado)
+            // Si pago mas de la deuda, solo el excedente real va a saldo a favor
+            // (evitando doble acreditación y diferencias de tasa BCV respecto a total_seleccionado en Caja)
+            const deudaRealCobrada = Math.max(deudaTotal, totalSelNum || 0);
             const yaAprobadoAntesComp = ['Aprobado', 'Conciliado'].includes(String(pago.estado || '')) || (parseFloat(String(det.excedente_acreditado_bs || '0')) || 0) > 0;
-            if (montoTotalCubierto > deudaTotal + 0.01 && !yaAprobadoAntesComp) {
-              const dineroSobrante = parseFloat((montoTotalCubierto - deudaTotal).toFixed(2));
+            if (montoTotalCubierto > deudaRealCobrada + 0.01 && !yaAprobadoAntesComp) {
+              const dineroSobrante = parseFloat((montoTotalCubierto - deudaRealCobrada).toFixed(2));
               const { data: inmList } = await supabase.from('inmuebles').select('id, saldo_favor_bs').eq('identidad', pago.identidad);
               if (inmList && inmList.length > 0) {
                 const saldoActual = parseFloat(inmList[0].saldo_favor_bs || '0') || 0;
