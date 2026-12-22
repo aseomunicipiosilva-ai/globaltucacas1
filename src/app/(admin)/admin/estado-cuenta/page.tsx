@@ -327,6 +327,7 @@ export default function EstadoCuentaPage() {
     try {
       // 1. Update the pago record (incluyendo motivo_rechazo en detalles si aplica)
       const prevDetalles = parseDetalles(pago.detalles);
+      const yaEstabaAprobado = ['Aprobado', 'Conciliado'].includes(String(pago.estado || '')) || (parseFloat(String((prevDetalles as any).excedente_acreditado_bs || '0')) || 0) > 0;
       const updateData: any = { estado: accion === 'Aprobar' ? 'Aprobado' : 'Rechazado' };
       if (accion === 'Rechazar') {
         const nuevosDetalles = {
@@ -504,8 +505,8 @@ export default function EstadoCuentaPage() {
         }
       }
 
-      // 4. Handle Saldo a Favor
-      if (accion === 'Aprobar' && (detalles as any).saldo_favor > 0) {
+      // 4. Handle Saldo a Favor (protegido contra doble acreditación)
+      if (accion === 'Aprobar' && !yaEstabaAprobado && (detalles as any).saldo_favor > 0) {
         const saldoFavor = parseFloat((detalles as any).saldo_favor);
 
         // Fetch current inmuebles for this taxpayer
@@ -514,8 +515,15 @@ export default function EstadoCuentaPage() {
         if (userInmuebles && userInmuebles.length > 0) {
           // Add the total saldo_favor to the first property (or distribute it, but usually adding to the first is fine)
           const firstInmueble = userInmuebles[0];
-          const newSaldo = parseFloat(firstInmueble.saldo_favor_bs || '0') + saldoFavor;
+          const newSaldo = parseFloat(((parseFloat(firstInmueble.saldo_favor_bs || '0') || 0) + saldoFavor).toFixed(2));
           await supabase.from('inmuebles').update({ saldo_favor_bs: newSaldo }).eq('id', firstInmueble.id);
+          await supabase.from('pagos_reportados').update({
+            detalles: {
+              ...prevDetalles,
+              excedente_acreditado_bs: parseFloat(saldoFavor.toFixed(2)),
+              excedente_reversado: false
+            }
+          }).eq('id', pago.id);
         }
       }
 

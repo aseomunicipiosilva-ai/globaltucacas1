@@ -780,7 +780,7 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
             }
 
             // Si la factura única tuvo rebaja por el abono de saldo a favor, restaurar su monto base
-            const totalSel = parseFloat(String(det.total_seleccionado || '0')) || 0;
+            const totalSel = parseFloat(String(det.total_seleccionado || det.monto_deuda_total || '0')) || 0;
             if (recibos.length === 1 && totalSel > 0) {
               await supabase
                 .from('facturas')
@@ -868,7 +868,7 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
 
           let usarTasaPersonalizada = false;
           let factorTasa = 1;
-          const totalSelNum = parseFloat(String(det.total_seleccionado || '0')) || 0;
+          const totalSelNum = parseFloat(String(det.total_seleccionado || det.monto_deuda_total || '0')) || 0;
           const todasSinPagarNiAbonar =
             facsPendientes.length === facs.length &&
             facsPendientes.every((f) => f.estado !== 'Abonado');
@@ -1326,7 +1326,7 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-blue-600 font-semibold">Total Documento</span>
-                <span className="text-blue-600 font-bold">{fmt(hayRecalculo && deudaRecalculada > 0 ? deudaRecalculada : (det.total_seleccionado ? parseFloat(det.total_seleccionado) : facturasParaConciliar.reduce((s,f) => s + parseFloat(f.monto || '0'), 0)))}</span>
+                <span className="text-blue-600 font-bold">{fmt(hayRecalculo && deudaRecalculada > 0 ? deudaRecalculada : ((det.total_seleccionado || det.monto_deuda_total) ? parseFloat(String(det.total_seleccionado || det.monto_deuda_total)) : facturasParaConciliar.reduce((s,f) => s + parseFloat(f.monto || '0'), 0)))}</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-green-600 font-semibold">Total Retenciones</span>
@@ -1340,7 +1340,7 @@ function ModalConciliacion({ pago, onClose, onSuccess }: { pago: Pago; onClose: 
               {(() => {
                 const deudaDocs = hayRecalculo && deudaRecalculada > 0 
                   ? deudaRecalculada 
-                  : (det.total_seleccionado ? parseFloat(det.total_seleccionado) : facturasParaConciliar.reduce((s,f) => s + parseFloat(f.monto || '0'), 0));
+                  : ((det.total_seleccionado || det.monto_deuda_total) ? parseFloat(String(det.total_seleccionado || det.monto_deuda_total)) : facturasParaConciliar.reduce((s,f) => s + parseFloat(f.monto || '0'), 0));
                 
                 // Si el pago no cubre el documento (diferencia en contra / deuda restante)
                 if (deudaDocs > 0 && montoConciliadoNum > 0 && deudaDocs > montoConciliadoNum + 0.01) {

@@ -129,6 +129,7 @@ export async function POST(request: Request) {
           conveniosIds: convenioIds,
           monto_transferido: monto,
           monto_deuda_total: monto_deuda_total || undefined,
+          total_seleccionado: monto_deuda_total || undefined,
           saldo_favor_usado: saldo_favor_usado || 0,
           fecha_transaccion: fechaPago,
           comprobante_b64: comprobante_b64 || undefined,
