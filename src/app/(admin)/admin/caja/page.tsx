@@ -48,6 +48,12 @@ export default function CajaPage() {
   const [paymentMethod, setPaymentMethod] = useState<'Debito' | 'Transferencia' | 'Saldo a Favor'>('Debito');
   const [referenciaDebito, setReferenciaDebito] = useState('');
   const [montoDebito, setMontoDebito] = useState<string>(''); // Monto manual punto de venta
+  const [debitoMontoAutorizado, setDebitoMontoAutorizado] = useState<boolean>(false);
+  const [showDebitoMontoModal, setShowDebitoMontoModal] = useState<boolean>(false);
+  const [tempMontoDebito, setTempMontoDebito] = useState<string>('');
+  const [debitoMasterPass, setDebitoMasterPass] = useState<string>('');
+  const [debitoMontoNota, setDebitoMontoNota] = useState<string>('');
+  const [debitoAuthError, setDebitoAuthError] = useState<string>('');
   const [banco, setBanco] = useState('Banco de Venezuela');
   const [referencia, setReferencia] = useState('');
   const [montoTransferido, setMontoTransferido] = useState<string>('');
@@ -485,6 +491,35 @@ export default function CajaPage() {
     setIsAuthorizing(false);
   };
 
+  const handleAuthorizeDebitoMonto = (e: React.FormEvent) => {
+    e.preventDefault();
+    setDebitoAuthError('');
+    let raw = tempMontoDebito.trim();
+    if (raw.includes('.') && raw.includes(',')) {
+      raw = raw.replace(/\./g, '').replace(',', '.');
+    } else if (raw.includes(',')) {
+      raw = raw.replace(',', '.');
+    }
+    const num = parseFloat(raw);
+    if (isNaN(num) || num <= 0) {
+      setDebitoAuthError('Ingrese un monto válido mayor a Bs. 0,00.');
+      return;
+    }
+    if (!debitoMasterPass.trim()) {
+      setDebitoAuthError('Debe ingresar la Clave Master para autorizar el cambio de monto.');
+      return;
+    }
+    if (debitoMasterPass.trim() !== 'Omar..') {
+      setDebitoAuthError('Clave Master incorrecta. No autorizado para modificar el monto.');
+      return;
+    }
+    setMontoDebito(num.toFixed(2));
+    setDebitoMontoAutorizado(true);
+    setShowDebitoMontoModal(false);
+    setDebitoMasterPass('');
+    setDebitoAuthError('');
+  };
+
   const handleSearch = async () => {
     setIsSearching(true);
     setFoundUser(null);
@@ -496,6 +531,9 @@ export default function CajaPage() {
     setServiciosEsp([]);
     setPagosPendientes([]);
     setTotalBs(0);
+    setMontoDebito('');
+    setDebitoMontoAutorizado(false);
+    setDebitoMontoNota('');
 
     const idLimpioSearch = docNumber.replace(/-/g, '').toUpperCase();
     const cleanFullDoc = (idLimpioSearch.startsWith('J') || idLimpioSearch.startsWith('V') || idLimpioSearch.startsWith('G') || idLimpioSearch.startsWith('E') || idLimpioSearch.startsWith('C'))
@@ -1406,9 +1444,18 @@ export default function CajaPage() {
       if (montoDebito && (parseFloat(montoDebito) <= 0 || isNaN(parseFloat(montoDebito)))) {
         return alert("Si ingresa un monto manual, debe ser un valor válido mayor a 0.");
       }
-      // Use manual debit amount if provided
       if (montoDebito && parseFloat(montoDebito) > 0) {
-        montoReal = parseFloat(montoDebito);
+        const finalTotalRounded = parseFloat(finalTotal.toFixed(2));
+        const debRounded = parseFloat(parseFloat(montoDebito).toFixed(2));
+        if (Math.abs(debRounded - finalTotalRounded) > 0.01 && !debitoMontoAutorizado) {
+          return alert("⛔ Debe autorizar el cambio de monto de Punto de Venta con la Clave Master.");
+        }
+        montoReal = debRounded;
+        if (debRounded < finalTotalRounded - 0.01) {
+          esAbono = true;
+        } else if (debRounded > finalTotalRounded + 0.01) {
+          saldoAFavorNuevo = parseFloat((debRounded - finalTotalRounded).toFixed(2));
+        }
       }
     } else if (paymentMethod === 'Saldo a Favor') {
       // El método paga con el saldo directamente (totalBs completo, sin descuento previo)
@@ -1532,8 +1579,8 @@ export default function CajaPage() {
       }
 
       const isAutoAprobado = ['Debito', 'Saldo a Favor'].includes(paymentMethod);
-      // Detect abono: montoDebito provided and < totalBs
-      const esAbonoDebito = !!(montoDebito && parseFloat(montoDebito) > 0 && parseFloat(montoDebito) < totalBs - 0.01);
+      const finalTotalRoundedDeb = parseFloat(finalTotal.toFixed(2));
+      const esAbonoDebito = paymentMethod === 'Debito' && !!(montoDebito && parseFloat(montoDebito) > 0 && montoReal < finalTotalRoundedDeb - 0.01);
 
       if (isAutoAprobado) {
         if (!esAbonoDebito) {
@@ -1547,7 +1594,7 @@ export default function CajaPage() {
           }
         } else {
           // === ABONO DÉBITO PARCIAL: descontar monto de las recibos ===
-          let dineroDisponible = parseFloat(montoDebito);
+          let dineroDisponible = montoReal + descuentoSaldoFavor;
           for (const ref of selectedRecibos) {
             const f = recibos.find(r => r.referencia === ref);
             if (!f) continue;
@@ -1603,7 +1650,7 @@ export default function CajaPage() {
               const f = recibos.find(r => r.referencia === ref);
               if (f) dineroPagado += parseFloat(getReciboMonto(f) || '0');
             }
-            let dineroRestanteParaServicios = Math.max(0, parseFloat(montoDebito) - dineroPagado);
+            let dineroRestanteParaServicios = Math.max(0, (montoReal + descuentoSaldoFavor) - dineroPagado);
             
             for (const ref of selectedServicios) {
               const s = serviciosEsp.find(sv => sv.referencia === ref);
@@ -1650,7 +1697,10 @@ export default function CajaPage() {
             deuda_total_sistema: foundUser.DeudaTotal,
             fecha_transaccion: fechaTransaccion,
             tasa_bcv_aplicada: customBcvRate ? customBcvRate : undefined,
-            nota_cambio_tasa: justificacionBcv ? justificacionBcv : undefined
+            nota_cambio_tasa: justificacionBcv ? justificacionBcv : undefined,
+            monto_editado_master: (paymentMethod === 'Debito' && debitoMontoAutorizado) ? true : undefined,
+            monto_automatico_original: (paymentMethod === 'Debito' && debitoMontoAutorizado) ? finalTotalRoundedDeb : undefined,
+            nota_cambio_monto: (paymentMethod === 'Debito' && debitoMontoAutorizado && debitoMontoNota.trim()) ? debitoMontoNota.trim() : undefined
           })
         });
 
@@ -1726,6 +1776,17 @@ export default function CajaPage() {
             tasa_aplicada: customBcvRate,
             justificacion: justificacionBcv,
           }, 'TASA');
+        }
+        if (paymentMethod === 'Debito' && debitoMontoAutorizado) {
+          logAudit('Monto Débito Modificado con Clave Master', {
+            contribuyente: foundUser.Contribuyente,
+            identidad: foundUser.Identidad,
+            monto_original_bs: finalTotalRoundedDeb,
+            monto_cobrado_bs: montoReal,
+            motivo: debitoMontoNota.trim() || 'Ajuste autorizado en Caja',
+            referencia_pago: referenciaDebito,
+            autorizado_por: 'Clave Master',
+          }, 'COBRO');
         }
 
         // ── RECIBO AUTOMÁTICO DESPUÉS DEL PAGO DÉBITO ──
@@ -2187,6 +2248,8 @@ export default function CajaPage() {
         setReferencia('');
         setReferenciaDebito('');
         setMontoDebito('');
+        setDebitoMontoAutorizado(false);
+        setDebitoMontoNota('');
         setMontoTransferido('');
         setComprobante(null);
         setTransferenciasMultiples([
@@ -3527,6 +3590,12 @@ await supabase.from('documentos').insert([{
                 <span className="text-slate-800 font-bold text-base">Total Neto a Pagar:</span>
                 <span className="text-2xl font-black text-emerald-700">Bs. {formatBs(Math.max(0, totalBs - (useSaldoFavor ? (foundUser?.SaldoFavor || 0) : 0)))}</span>
               </div>
+              {paymentMethod === 'Debito' && debitoMontoAutorizado && montoDebito && (
+                <div className="flex justify-between items-center text-xs text-amber-700 font-bold pt-1">
+                  <span>🔒 Monto Autorizado en Punto:</span>
+                  <span>Bs. {formatBs(parseFloat(montoDebito))}</span>
+                </div>
+              )}
             </div>
 
             <div className="space-y-4 mb-6">
@@ -3573,15 +3642,66 @@ await supabase.from('documentos').insert([{
 
                   {['Debito'].includes(paymentMethod) && (
                     <div className="mt-4 space-y-3">
-                      {isPagoMultiple && (
-                        <label className="block mt-2">
-                          <span className="text-xs font-semibold text-slate-600 mb-1 block">Monto a Pagar por Punto (Bs)</span>
-                          <input type="text" value={montoDebito} onChange={e => {
-                            const val = e.target.value.replace(/[^0-9.]/g, '');
-                            setMontoDebito(val);
-                          }} placeholder="Ej. 1500.00" className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 outline-none" />
-                        </label>
-                      )}
+                      {(() => {
+                        const netoAutoDeb = Math.max(0, totalBs - (useSaldoFavor ? Math.min(totalBs, foundUser?.SaldoFavor || 0) : 0));
+                        const montoDebNum = montoDebito ? parseFloat(montoDebito) : netoAutoDeb;
+                        return (
+                          <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-slate-600 uppercase tracking-wide">
+                                Monto a Cobrar por Punto (Bs.)
+                              </span>
+                              {debitoMontoAutorizado && montoDebito && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300">
+                                  🔒 Autorizado (Master)
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <div className={`flex-1 px-3 py-2 rounded border text-sm font-black ${debitoMontoAutorizado && montoDebito ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-slate-100 border-slate-200 text-slate-800'}`}>
+                                Bs. {formatBs(debitoMontoAutorizado && montoDebito ? montoDebNum : netoAutoDeb)}
+                              </div>
+                              <button
+                                type="button"
+                                disabled={totalBs <= 0}
+                                onClick={() => {
+                                  setTempMontoDebito((debitoMontoAutorizado && montoDebito) ? montoDebito : netoAutoDeb.toFixed(2));
+                                  setDebitoMasterPass('');
+                                  setDebitoAuthError('');
+                                  setShowDebitoMontoModal(true);
+                                }}
+                                className="px-3 py-2 rounded bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-bold transition-colors whitespace-nowrap"
+                              >
+                                {debitoMontoAutorizado && montoDebito ? '✏️ Cambiar' : '🔒 Editar Monto'}
+                              </button>
+                              {debitoMontoAutorizado && montoDebito && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setMontoDebito('');
+                                    setDebitoMontoAutorizado(false);
+                                    setDebitoMontoNota('');
+                                  }}
+                                  className="px-2.5 py-2 rounded bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold transition-colors"
+                                  title="Restaurar monto automático"
+                                >
+                                  ↺ Restaurar
+                                </button>
+                              )}
+                            </div>
+                            {debitoMontoAutorizado && montoDebito && montoDebNum < netoAutoDeb - 0.01 && (
+                              <p className="text-[11px] font-semibold text-orange-600">
+                                * Es un ABONO PARCIAL. Quedará saldo pendiente de Bs. {formatBs(netoAutoDeb - montoDebNum)}.
+                              </p>
+                            )}
+                            {debitoMontoAutorizado && montoDebito && montoDebNum > netoAutoDeb + 0.01 && (
+                              <p className="text-[11px] font-semibold text-blue-600">
+                                * Se generará un Saldo a Favor de Bs. {formatBs(montoDebNum - netoAutoDeb)}.
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
                       <label className="block">
                         <span className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-2 block">Fecha de Transacción <span className="text-red-500">*</span></span>
                         <input
@@ -4329,6 +4449,102 @@ await supabase.from('documentos').insert([{
         </div>
       )}
 
+      {/* Modal de Autorización con Clave Master para Editar Monto en Punto de Venta */}
+      {showDebitoMontoModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="bg-slate-800 px-6 py-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-white font-black text-base">🔒 Editar Monto por Punto de Venta</h3>
+                <p className="text-slate-400 text-xs mt-0.5">Requiere autorización con Clave Master</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDebitoMontoModal(false);
+                  setDebitoMasterPass('');
+                  setDebitoAuthError('');
+                }}
+                className="text-slate-400 hover:text-white text-2xl font-bold leading-none"
+              >
+                &times;
+              </button>
+            </div>
+            <form onSubmit={handleAuthorizeDebitoMonto} className="p-6 space-y-4">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 flex justify-between items-center text-xs">
+                <span className="text-slate-600 font-semibold">Monto Automático Calculado:</span>
+                <span className="font-black text-slate-800">
+                  Bs. {formatBs(Math.max(0, totalBs - (useSaldoFavor ? Math.min(totalBs, foundUser?.SaldoFavor || 0) : 0)))}
+                </span>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  Nuevo Monto por Punto (Bs.) <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={tempMontoDebito}
+                  onChange={(e) => setTempMontoDebito(e.target.value.replace(/[^0-9.,]/g, ''))}
+                  placeholder="Ej. 1500.00"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-bold text-slate-800 focus:ring-2 focus:ring-amber-500 outline-none"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  Motivo / Observación (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={debitoMontoNota}
+                  onChange={(e) => setDebitoMontoNota(e.target.value)}
+                  placeholder="Ej. Abono parcial autorizado por gerencia"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm text-slate-700 focus:ring-2 focus:ring-amber-500 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-amber-900 uppercase mb-1">
+                  🔒 Clave Master <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="password"
+                  value={debitoMasterPass}
+                  onChange={(e) => setDebitoMasterPass(e.target.value)}
+                  placeholder="Ingrese la Clave Master"
+                  className="w-full border border-amber-300 bg-amber-50/40 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 outline-none"
+                  required
+                />
+              </div>
+              {debitoAuthError && (
+                <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 font-semibold">
+                  {debitoAuthError}
+                </div>
+              )}
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDebitoMontoModal(false);
+                    setDebitoMasterPass('');
+                    setDebitoAuthError('');
+                  }}
+                  className="flex-1 py-2.5 border border-slate-300 text-slate-700 font-bold rounded-lg text-sm hover:bg-slate-50 transition-colors"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-sm transition-colors"
+                >
+                  Autorizar Monto
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Modal de Selección y Desglose de Unidades de Condominio con Clave Master */}
       {isCondoIndividualModalOpen && foundUser && (
         <CondoSelectorModal
@@ -4373,6 +4589,7 @@ await supabase.from('documentos').insert([{
             setSelectedRecibos([refVirtual]);
             setTotalBs(cuotaBs);
             setMontoDebito(cuotaBs.toFixed(2));
+            setDebitoMontoAutorizado(true);
             setMontoTransferido(cuotaBs.toFixed(2));
           }}
         />
