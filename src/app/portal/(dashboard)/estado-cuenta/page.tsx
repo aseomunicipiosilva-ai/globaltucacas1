@@ -200,16 +200,60 @@ export default function EstadoCuentaPage() {
       baseMonto = parseFloat(String(r.monto || '0').replace(/[^\d.]/g, '')) || 0;
     }
 
-    // Descontar pagos pendientes de verificación
+    // Descontar pagos pendientes de verificación en orden FIFO (mes más antiguo primero)
     let montoPendiente = 0;
-    pagosPorVerificar.forEach((p: any) => {
+    const calcBaseParaRef = (rec: any): number => {
+      if (!rec) return 0;
+      if (rec.estado === 'Abonado') return parseFloat(String(rec.monto || '0').replace(/[^\d.]/g, '')) || 0;
+      let bm = parseFloat(String(rec.monto || '0').replace(/[^\d.]/g, '')) || 0;
+      const aj = facturasAjustes[rec.referencia];
+      if (aj) {
+        if (aj.mmv_mes && aj.mmv_mes > 0 && tasaBcv > 0) return parseFloat((aj.mmv_mes * tasaBcv).toFixed(2));
+        if (aj.monto) return parseFloat(aj.monto);
+      } else if (rec.referencia?.startsWith('CM-') && tasaBcv > 0) {
+        const rc = String(rec.referencia).replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+        const spec = misInmuebles.filter((i: any) => {
+          const ic = String(i.inmueble || i.Inmueble || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+          return ic.length > 2 && ic !== 'principal' && rc.includes(ic);
+        });
+        const tgts = spec.length > 0 ? spec : misInmuebles;
+        let sm = 0;
+        tgts.forEach((i: any) => {
+          const c = parseFloat(i.cant_inmuebles || 1);
+          const m = parseFloat(i.mmv_mes || 0);
+          if (m > 0) sm += c * m;
+        });
+        if (sm > 0) bm = sm * tasaBcv;
+      }
+      return bm;
+    };
+    const capacidadesFifo: Record<string, number> = {};
+    recibos.forEach((rec: any) => { capacidadesFifo[rec.referencia] = calcBaseParaRef(rec); });
+    const pvOrdenados = [...pagosPorVerificar].sort((a: any, b: any) =>
+      String(a.created_at || '').localeCompare(String(b.created_at || ''))
+    );
+    pvOrdenados.forEach((p: any) => {
       let det: any = {};
       try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch (e) {}
-      const refs: string[] = det.recibos || [];
-      if (refs.includes(r.referencia)) {
-        const montoPago = parseFloat(String(p.monto || '0').replace(/[^0-9.]/g, '')) || 0;
-        if (refs.length > 0) montoPendiente += (montoPago / refs.length);
-      }
+      const refs: string[] = Array.isArray(det.recibos) ? det.recibos : [];
+      if (!refs.includes(r.referencia) || refs.length === 0) return;
+      const montoPago = parseFloat(String(p.monto || '0').replace(/[^0-9.]/g, '')) || 0;
+      if (montoPago <= 0) return;
+      const orderedRefs = [...refs].sort((a, b) => {
+        const fa = recibos.find((x: any) => x.referencia === a);
+        const fb = recibos.find((x: any) => x.referencia === b);
+        return String(fa?.emision || a).localeCompare(String(fb?.emision || b));
+      });
+      let disponible = montoPago;
+      orderedRefs.forEach((refItem) => {
+        if (disponible <= 0.005) return;
+        const cap = capacidadesFifo[refItem] !== undefined ? capacidadesFifo[refItem] : 0;
+        if (cap <= 0) return;
+        const aplicar = Math.min(disponible, cap);
+        capacidadesFifo[refItem] = Math.max(0, cap - aplicar);
+        if (refItem === r.referencia) montoPendiente += aplicar;
+        disponible = Math.max(0, disponible - aplicar);
+      });
     });
 
     return String(Math.max(0, baseMonto - montoPendiente).toFixed(2));

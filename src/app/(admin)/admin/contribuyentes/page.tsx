@@ -907,8 +907,8 @@ function ContribuyentesPageContent() {
 
       const inmRecibos = inmDeudas;
 
-      // Monto usando tcmmv para recibos CM- y descontando Por Verificar
-      const calcMonto = (f: any): number => {
+      // Monto base usando tcmmv para recibos CM-
+      const calcBaseMonto = (f: any): number => {
         if (f.estado === 'Abonado') return parseFloat(String(f.monto || '0').replace(/[^\d.]/g, '')) || 0;
         let baseMonto = parseFloat(String(f.monto || '0').replace(/[^\d.]/g, '')) || 0;
         const ajuste = facturasAjustes[f.referencia];
@@ -933,20 +933,44 @@ function ContribuyentesPageContent() {
             if (sumMMV > 0) baseMonto = parseFloat((sumMMV * tcmmv).toFixed(2));
           }
         }
+        return baseMonto;
+      };
 
-        // Descontar pagos Por Verificar
-        let montoPendiente = 0;
-        viewPagos.filter((p: any) => p.estado === 'Por Verificar').forEach((p: any) => {
-          let det: any = {};
-          try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch (e) { }
-          const refs: string[] = det.recibos || [];
-          if (refs.includes(f.referencia)) {
-            const montoPago = parseFloat(String(p.monto || '0').replace(/[^\d.]/g, '')) || 0;
-            if (refs.length > 0) montoPendiente += (montoPago / refs.length);
-          }
+      // Distribución FIFO de pagos Por Verificar (mes más antiguo primero, nunca 50/50)
+      const porVerificarPorRef: Record<string, number> = {};
+      const capacidadesFifo: Record<string, number> = {};
+      inmRecibos.forEach((rec: any) => {
+        capacidadesFifo[rec.referencia] = calcBaseMonto(rec);
+      });
+      const pagosPVOrdenados = [...viewPagos]
+        .filter((p: any) => p.estado === 'Por Verificar')
+        .sort((a: any, b: any) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+      pagosPVOrdenados.forEach((p: any) => {
+        let det: any = {};
+        try { det = typeof p.detalles === 'string' ? JSON.parse(p.detalles) : (p.detalles || {}); } catch (e) { }
+        const refs: string[] = Array.isArray(det.recibos) ? det.recibos : [];
+        if (refs.length === 0) return;
+        const montoPago = parseFloat(String(p.monto || '0').replace(/[^\d.]/g, '')) || 0;
+        if (montoPago <= 0) return;
+        const orderedRefs = [...refs].sort((a, b) => {
+          const fa = inmRecibos.find((x: any) => x.referencia === a);
+          const fb = inmRecibos.find((x: any) => x.referencia === b);
+          return String(fa?.emision || a).localeCompare(String(fb?.emision || b));
         });
+        let disponible = montoPago;
+        orderedRefs.forEach((refItem) => {
+          if (disponible <= 0.005) return;
+          const cap = capacidadesFifo[refItem] !== undefined ? capacidadesFifo[refItem] : 0;
+          if (cap <= 0) return;
+          const aplicar = Math.min(disponible, cap);
+          capacidadesFifo[refItem] = Math.max(0, cap - aplicar);
+          porVerificarPorRef[refItem] = (porVerificarPorRef[refItem] || 0) + aplicar;
+          disponible = Math.max(0, disponible - aplicar);
+        });
+      });
 
-        return Math.max(0, baseMonto - montoPendiente);
+      const calcMonto = (f: any): number => {
+        return Math.max(0, calcBaseMonto(f) - (porVerificarPorRef[f.referencia] || 0));
       };
 
       let totalInm = inmRecibos.reduce((s: number, f: any) => s + calcMonto(f), 0);
