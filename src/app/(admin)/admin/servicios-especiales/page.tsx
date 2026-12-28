@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 import { useState, useEffect } from 'react';
 import { Wrench, Eye, Users, ChevronDown, ChevronUp, Search, Plus, Trash2, CheckCircle2, AlertCircle, FlaskConical, ClipboardCheck, ShieldCheck, X, RefreshCw, BookOpen, FileSpreadsheet, TreePine, FileText } from 'lucide-react';
 import { generarPlanillaEspecialPDF } from '@/lib/pdfPlanillaEspecial';
@@ -99,7 +99,10 @@ export default function ServiciosEspecialesPage() {
     if (form.tipo === 'extraordinario' && form.viajesExtras) {
       const userInmuebles = inmuebles.filter((i: any) => i.identidad === form.identidad);
       let totalMmv = 0;
-      userInmuebles.forEach((i: any) => { totalMmv += parseFloat(i.mmv_mes || 0); });
+      userInmuebles.forEach((i: any) => {
+        const cant = parseFloat(i.cant_inmuebles || 1) || 1;
+        totalMmv += parseFloat(i.mmv_mes || 0) * cant;
+      });
       
       const trips = parseInt(form.viajesExtras) || 1;
       return { tcmv: totalMmv * trips, label: `Extraordinario (${trips} viaje${trips > 1 ? 's' : ''})` };
