@@ -666,18 +666,46 @@ export default function CajaPage() {
         .or(`identidad.eq.${user.Identidad},identidad.eq.${cleanFullDoc},identidad.eq.${identidadClean}`)
         .in('estado', ['Aprobado', 'Por Verificar', 'Conciliado']);
 
-      const pagosConv = (pagosConvRaw || []).map((p: any) => ({
-        ...p,
-        detalles: {
-          recibos: Array.isArray(p.recibos) ? p.recibos : [],
-          cuotas: Array.isArray(p.cuotas) ? p.cuotas : [],
-          convenio_numero: p.convenio_numero || undefined,
-          cuota_pagada: p.cuota_pagada || undefined,
-          tipo_pago: p.tipo_pago || undefined,
-          concepto: p.concepto || undefined,
-          monto_conciliado: p.monto_conciliado || undefined,
-        },
-      }));
+      const pvMissingDetIds = (pagosConvRaw || [])
+        .filter((p: any) => p.estado === 'Por Verificar' && p.recibos === null && p.cuotas === null)
+        .map((p: any) => p.id);
+      const pvParsedMap = new Map<string, any>();
+      if (pvMissingDetIds.length > 0) {
+        const { data: pvExtra } = await supabase
+          .from('pagos_reportados')
+          .select('id, detalles')
+          .in('id', pvMissingDetIds);
+        (pvExtra || []).forEach((row: any) => {
+          try {
+            const parsed = typeof row.detalles === 'string' ? JSON.parse(row.detalles) : (row.detalles || {});
+            pvParsedMap.set(row.id, parsed);
+          } catch {}
+        });
+      }
+
+      const pagosConv = (pagosConvRaw || []).map((p: any) => {
+        const fallback = pvParsedMap.get(p.id);
+        return {
+          ...p,
+          detalles: fallback ? {
+            recibos: Array.isArray(fallback.recibos) ? fallback.recibos : [],
+            cuotas: Array.isArray(fallback.cuotas) ? fallback.cuotas : [],
+            convenio_numero: fallback.convenio_numero || undefined,
+            cuota_pagada: fallback.cuota_pagada || undefined,
+            tipo_pago: fallback.tipo_pago || undefined,
+            concepto: fallback.concepto || undefined,
+            monto_conciliado: fallback.monto_conciliado || undefined,
+          } : {
+            recibos: Array.isArray(p.recibos) ? p.recibos : [],
+            cuotas: Array.isArray(p.cuotas) ? p.cuotas : [],
+            convenio_numero: p.convenio_numero || undefined,
+            cuota_pagada: p.cuota_pagada || undefined,
+            tipo_pago: p.tipo_pago || undefined,
+            concepto: p.concepto || undefined,
+            monto_conciliado: p.monto_conciliado || undefined,
+          },
+        };
+      });
 
       const cuotasPagadasSet = new Set<string>();
       (pagosConv || []).forEach((p: any) => {
@@ -1551,7 +1579,7 @@ export default function CajaPage() {
             referencia: `SF-${Date.now().toString().slice(-6)}`,
             tipo: 'Saldo a Favor',
             estado: 'Aprobado',
-            detalles: JSON.stringify({ 
+            detalles: { 
               recibos: selectedRecibos, 
               cuotas: selectedCuotas,
               servicios: selectedServicios,
@@ -1562,7 +1590,7 @@ export default function CajaPage() {
               tasa_bcv: currentBcvRate,
               deuda_total_sistema: foundUser.DeudaTotal,
               fecha_transaccion: fechaTransaccion
-            })
+            }
           });
         }
       }
@@ -1685,7 +1713,7 @@ export default function CajaPage() {
           referencia: reqRef ? referencia : referenciaDebito,
           tipo: paymentMethod,
           estado: 'Aprobado',
-          detalles: JSON.stringify({
+          detalles: {
             recibos: selectedRecibos,
             cuotas: selectedCuotas,
             servicios: selectedServicios,
@@ -1701,7 +1729,7 @@ export default function CajaPage() {
             monto_editado_master: (paymentMethod === 'Debito' && debitoMontoAutorizado) ? true : undefined,
             monto_automatico_original: (paymentMethod === 'Debito' && debitoMontoAutorizado) ? finalTotalRoundedDeb : undefined,
             nota_cambio_monto: (paymentMethod === 'Debito' && debitoMontoAutorizado && debitoMontoNota.trim()) ? debitoMontoNota.trim() : undefined
-          })
+          }
         });
 
         // Si era pago individual de condominio, restar automáticamente el monto cancelado de la deuda del Condominio
@@ -2081,7 +2109,7 @@ export default function CajaPage() {
               referencia: t.referencia.trim(),
               tipo: 'Transferencia',
               estado: 'Por Verificar',
-              detalles: JSON.stringify({
+              detalles: {
                 recibos: selectedRecibos,
                 cuotas: selectedCuotas,
                 servicios: selectedServicios,
@@ -2111,7 +2139,7 @@ export default function CajaPage() {
                 fecha_transaccion: t.fecha,
                 tasa_bcv_aplicada: customBcvRate ? customBcvRate : undefined,
                 nota_cambio_tasa: justificacionBcv ? justificacionBcv : undefined
-              })
+              }
             });
             if (pErr) throw pErr;
             
@@ -2136,7 +2164,7 @@ export default function CajaPage() {
             referencia: referencia,
             tipo: paymentMethod,
             estado: 'Por Verificar',
-            detalles: JSON.stringify({ 
+            detalles: { 
               recibos: selectedRecibos, 
               cuotas: selectedCuotas,
               servicios: selectedServicios,
@@ -2155,7 +2183,7 @@ export default function CajaPage() {
               fecha_transaccion: fechaTransaccion,
               tasa_bcv_aplicada: customBcvRate ? customBcvRate : undefined,
               nota_cambio_tasa: justificacionBcv ? justificacionBcv : undefined
-            })
+            }
           });
           if (pErr) throw pErr;
         }
