@@ -105,13 +105,17 @@ export function generarReporteCallCenterPDF(params: {
   const totalMetaBs = resumenes.reduce((s, r) => s + r.metaCobranzaBs, 0);
   const pctMeta = totalMetaBs > 0 ? Math.min(999, (totalRecaudado / totalMetaBs) * 100) : 0;
 
+  const totalAsignados = resumenes.reduce((s, r) => s + r.morososAsignados, 0);
+  const totalCancelaron = resumenes.reduce((s, r) => s + (r.usuariosPagaron || 0), 0);
+  const pctPagoCartera = totalAsignados > 0 ? ((totalCancelaron / totalAsignados) * 100).toFixed(1) : '0.0';
+
   const kpiY = 98;
   const kpiW = (pageWidth - 80 - 24) / 4;
   const kpis = [
     { label: 'LLAMADAS REALIZADAS', value: totalLlamadas.toLocaleString('es-VE'), sub: `${totalEfectivos} efectivos (${totalLlamadas > 0 ? Math.round((totalEfectivos / totalLlamadas) * 100) : 0}%)`, bg: [243, 232, 255], fg: [107, 33, 168] },
-    { label: 'TOTAL RECAUDADO', value: fmtBs(totalRecaudado), sub: `${pagosRecaudados.length} pago(s) conciliados`, bg: [209, 250, 229], fg: [6, 95, 70] },
+    { label: 'TOTAL RECAUDADO', value: fmtBs(totalRecaudado), sub: `${pagosRecaudados.length} pago(s) · ${totalCancelaron} usuario(s)`, bg: [209, 250, 229], fg: [6, 95, 70] },
     { label: 'META DE COBRANZA', value: fmtBs(totalMetaBs), sub: totalMetaBs > 0 ? `Cumplimiento: ${pctMeta.toFixed(1)}%` : 'Sin meta fijada', bg: [224, 242, 254], fg: [3, 105, 161] },
-    { label: 'CARTERA ASIGNADA', value: `${resumenes.reduce((s, r) => s + r.morososAsignados, 0)} morosos`, sub: fmtBs(resumenes.reduce((s, r) => s + r.deudaCarteraBs, 0)), bg: [254, 226, 226], fg: [153, 27, 27] },
+    { label: 'ASIGNADOS / CANCELARON', value: `${totalAsignados} asig. / ${totalCancelaron} pag.`, sub: `Efectividad cartera: ${pctPagoCartera}%`, bg: [254, 226, 226], fg: [153, 27, 27] },
   ];
 
   kpis.forEach((k, idx) => {
@@ -139,7 +143,7 @@ export function generarReporteCallCenterPDF(params: {
 
   autoTable(doc, {
     startY: y + 8,
-    head: [['Analista', 'Llamadas', 'Efectivos', 'Morosos', 'Meta Bs.', 'Recaudado Bs.', '% Meta']],
+    head: [['Analista', 'Llamadas', 'Efectivos', 'Asignados', 'Cancelaron', 'Meta Bs.', 'Recaudado Bs.', '% Meta']],
     body: resumenes.map((r) => {
       const pct = r.metaCobranzaBs > 0 ? `${((r.recaudadoBs / r.metaCobranzaBs) * 100).toFixed(1)}%` : '—';
       return [
@@ -147,6 +151,7 @@ export function generarReporteCallCenterPDF(params: {
         String(r.totalLlamadas),
         `${r.contactosEfectivos} (${r.totalLlamadas > 0 ? Math.round((r.contactosEfectivos / r.totalLlamadas) * 100) : 0}%)`,
         String(r.morososAsignados),
+        String(r.usuariosPagaron || 0),
         fmtBs(r.metaCobranzaBs),
         fmtBs(r.recaudadoBs),
         pct,
@@ -159,9 +164,10 @@ export function generarReporteCallCenterPDF(params: {
       1: { halign: 'center' },
       2: { halign: 'center' },
       3: { halign: 'center' },
-      4: { halign: 'right' },
-      5: { halign: 'right', fontStyle: 'bold', textColor: [6, 95, 70] },
-      6: { halign: 'center', fontStyle: 'bold' },
+      4: { halign: 'center', fontStyle: 'bold', textColor: [6, 95, 70] },
+      5: { halign: 'right' },
+      6: { halign: 'right', fontStyle: 'bold', textColor: [6, 95, 70] },
+      7: { halign: 'center', fontStyle: 'bold' },
     },
     margin: { left: 40, right: 40 },
   });
@@ -278,7 +284,7 @@ export async function generarReporteCallCenterExcel(params: {
 
   // ── HOJA 1: RESUMEN POR ANALISTA ──
   const ws1 = wb.addWorksheet('Resumen por Analista', { properties: { tabColor: { argb: 'FF0F4C3A' } } });
-  ws1.mergeCells('A1:I1');
+  ws1.mergeCells('A1:J1');
   const t1 = ws1.getCell('A1');
   t1.value = 'ALCALDÍA DEL MUNICIPIO SILVA — ISMA • REPORTE CALL CENTER Y RECAUDACIÓN POR ANALISTA';
   t1.font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
@@ -286,7 +292,7 @@ export async function generarReporteCallCenterExcel(params: {
   t1.alignment = { vertical: 'middle', horizontal: 'center' };
   ws1.getRow(1).height = 30;
 
-  ws1.mergeCells('A2:I2');
+  ws1.mergeCells('A2:J2');
   const s1 = ws1.getCell('A2');
   s1.value = `Analista: ${tituloAnalista}  |  Período: ${fechaDesde || 'Inicio'} al ${fechaHasta || 'Hoy'}  |  Generado: ${new Date().toLocaleString('es-VE')}`;
   s1.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF334155' } };
@@ -294,7 +300,7 @@ export async function generarReporteCallCenterExcel(params: {
   s1.alignment = { vertical: 'middle', horizontal: 'center' };
   ws1.getRow(2).height = 20;
 
-  const h1 = ['ANALISTA', 'USUARIO', 'LLAMADAS', 'CONTACTOS EFECTIVOS', 'MOROSOS ASIGNADOS', 'DEUDA CARTERA (Bs.)', 'META COBRANZA (Bs.)', 'RECAUDADO (Bs.)', '% CUMPLIMIENTO'];
+  const h1 = ['ANALISTA', 'USUARIO', 'LLAMADAS', 'CONTACTOS EFECTIVOS', 'USUARIOS ASIGNADOS', 'USUARIOS CANCELARON', 'DEUDA CARTERA (Bs.)', 'META COBRANZA (Bs.)', 'RECAUDADO (Bs.)', '% CUMPLIMIENTO'];
   const hr1 = ws1.getRow(4);
   h1.forEach((txt, i) => {
     const c = hr1.getCell(i + 1);
@@ -308,22 +314,22 @@ export async function generarReporteCallCenterExcel(params: {
   resumenes.forEach((r, idx) => {
     const row = ws1.getRow(5 + idx);
     const pct = r.metaCobranzaBs > 0 ? r.recaudadoBs / r.metaCobranzaBs : 0;
-    const vals = [r.nombre, `@${r.usuario}`, r.totalLlamadas, r.contactosEfectivos, r.morososAsignados, r.deudaCarteraBs, r.metaCobranzaBs, r.recaudadoBs, pct];
+    const vals = [r.nombre, `@${r.usuario}`, r.totalLlamadas, r.contactosEfectivos, r.morososAsignados, r.usuariosPagaron || 0, r.deudaCarteraBs, r.metaCobranzaBs, r.recaudadoBs, pct];
     vals.forEach((v, cIdx) => {
       const cell = row.getCell(cIdx + 1);
       cell.value = v;
-      cell.font = { name: 'Calibri', size: 10, bold: cIdx === 0 || cIdx === 7, color: { argb: cIdx === 7 ? 'FF065F46' : 'FF0F172A' } };
+      cell.font = { name: 'Calibri', size: 10, bold: cIdx === 0 || cIdx === 5 || cIdx === 8, color: { argb: cIdx === 5 || cIdx === 8 ? 'FF065F46' : 'FF0F172A' } };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: idx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF' } };
-      cell.alignment = { vertical: 'middle', horizontal: cIdx < 2 ? 'left' : cIdx >= 5 && cIdx <= 7 ? 'right' : 'center' };
-      if (cIdx >= 2 && cIdx <= 4) cell.numFmt = '#,##0';
-      if (cIdx >= 5 && cIdx <= 7) cell.numFmt = '#,##0.00';
-      if (cIdx === 8) cell.numFmt = '0.0%';
+      cell.alignment = { vertical: 'middle', horizontal: cIdx < 2 ? 'left' : cIdx >= 6 && cIdx <= 8 ? 'right' : 'center' };
+      if (cIdx >= 2 && cIdx <= 5) cell.numFmt = '#,##0';
+      if (cIdx >= 6 && cIdx <= 8) cell.numFmt = '#,##0.00';
+      if (cIdx === 9) cell.numFmt = '0.0%';
     });
     row.height = 20;
   });
 
   ws1.columns = [
-    { width: 26 }, { width: 16 }, { width: 14 }, { width: 20 }, { width: 18 },
+    { width: 26 }, { width: 16 }, { width: 14 }, { width: 20 }, { width: 18 }, { width: 20 },
     { width: 22 }, { width: 22 }, { width: 22 }, { width: 16 }
   ];
 
@@ -708,8 +714,8 @@ export function generarReporteEstadisticoAnalistaPDF(params: {
 
   // ── TARJETAS KPI SUPERIORES ──
   const kpis = [
-    { label: 'USUARIOS ATENDIDOS', val: String(totalAtendidos), sub: `${llamadas.length} gestiones totales`, color: [30, 64, 175] },
-    { label: 'USUARIOS QUE PAGARON', val: String(totalPagaron.length), sub: `Efectividad: ${efectividadPct.toFixed(1)}%`, color: [5, 150, 105] },
+    { label: 'ASIGNADOS / ATENDIDOS', val: `${totalCarteraAsignada} / ${totalAtendidos}`, sub: `${llamadas.length} gestiones totales`, color: [30, 64, 175] },
+    { label: 'USUARIOS QUE CANCELARON', val: String(totalPagaron.length), sub: `Efectividad: ${efectividadPct.toFixed(1)}%`, color: [5, 150, 105] },
     { label: 'RECAUDADO (Bs.)', val: fmtBs(totalRecaudadoBs), sub: tasaBcv > 0 ? `${totalRecaudadoUcd.toFixed(2)} UCD / MMV` : 'Conciliado real', color: [15, 118, 110] },
     { label: 'TICKET PROMEDIO', val: fmtBs(ticketPromedioBs), sub: `Conversión: ${promDiasConversion} día(s)`, color: [124, 58, 237] },
   ];

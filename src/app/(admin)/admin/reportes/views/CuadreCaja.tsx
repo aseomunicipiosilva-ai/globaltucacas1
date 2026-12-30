@@ -3,12 +3,14 @@ import { useState, useMemo } from 'react';
 import { ChevronDown, RefreshCw } from 'lucide-react';
 import { generarCorteCajaPDF } from '../generators/PdfReports';
 import { generarCorteCajaExcel } from '../generators/ExcelCorteCaja';
+import { clasificarSectorContribuyente, SectorContribuyente } from '@/lib/clasificarContribuyente';
 
 interface Props {
   pagos: any[];
   cajeros: string[];
   isAdmin: boolean;
   currentUser: string;
+  contribuyentes?: any[];
   onBack: () => void;
   loading?: boolean;
   onRefresh?: () => Promise<void>;
@@ -54,9 +56,10 @@ const matchCajero = (cajeroVal: string, filterVal: string) => {
 
 const FORMAS = ['Todas', 'Debito', 'Transferencia', 'Saldo a Favor'];
 
-export default function CuadreCaja({ pagos, cajeros, isAdmin, currentUser, onBack, loading, onRefresh }: Props) {
+export default function CuadreCaja({ pagos, cajeros, isAdmin, currentUser, contribuyentes = [], onBack, loading, onRefresh }: Props) {
   const [cajero, setCajero] = useState(isAdmin ? '' : currentUser);
   const [forma, setForma] = useState('Todas');
+  const [sectorFilter, setSectorFilter] = useState<'Todos' | SectorContribuyente>('Todos');
   const [fecha, setFecha] = useState(getTodayStr());
   const [showReport, setShowReport] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -70,7 +73,7 @@ export default function CuadreCaja({ pagos, cajeros, isAdmin, currentUser, onBac
     }
   };
 
-  const pagosFiltrados = useMemo(() => {
+  const pagosBase = useMemo(() => {
     if (!showReport) return [];
     const s = new Date(fecha + 'T00:00:00');
     const e = new Date(fecha + 'T23:59:59.999');
@@ -98,6 +101,20 @@ export default function CuadreCaja({ pagos, cajeros, isAdmin, currentUser, onBac
       return true;
     });
   }, [showReport, pagos, fecha, cajero, forma, isAdmin, currentUser]);
+
+  const pagosFiltrados = useMemo(() => {
+    if (sectorFilter === 'Todos') return pagosBase;
+    return pagosBase.filter(p => clasificarSectorContribuyente(p.identidad, contribuyentes, p.contribuyente) === sectorFilter);
+  }, [pagosBase, sectorFilter, contribuyentes]);
+
+  const generarReporteExtraSector = (sector: SectorContribuyente) => {
+    const subPagos = pagosBase.filter(p => clasificarSectorContribuyente(p.identidad, contribuyentes, p.contribuyente) === sector);
+    if (subPagos.length === 0) {
+      alert(`No hay pagos registrados en el sector ${sector} para la fecha seleccionada.`);
+      return;
+    }
+    generarCorteCajaPDF(subPagos, contribuyentes, fecha, fecha, 0, `${cajeroLabel} (${sector})`);
+  };
 
   const debitos = pagosFiltrados.filter(p => isDebito(p));
   const transferencias = pagosFiltrados.filter(p => !isDebito(p) && !isSaldo(p));
@@ -156,6 +173,16 @@ export default function CuadreCaja({ pagos, cajeros, isAdmin, currentUser, onBac
           </div>
 
           <div style={S.fw}>
+            <span style={S.fl}>Sector / Tipo Usuario</span>
+            <select value={sectorFilter} onChange={e => setSectorFilter(e.target.value as any)} style={S.fi}>
+              <option value="Todos">Todos</option>
+              <option value="Comercial">Comerciales</option>
+              <option value="Residencial">Residenciales</option>
+              <option value="Industrial">Industriales</option>
+            </select>
+          </div>
+
+          <div style={S.fw}>
             <span style={S.fl}>Fecha de Operación</span>
             <input type="date" value={fecha} onChange={e => setFecha(e.target.value)} style={S.fi} />
           </div>
@@ -179,9 +206,12 @@ export default function CuadreCaja({ pagos, cajeros, isAdmin, currentUser, onBac
       {showReport && (
         <div style={S.rptBox}>
           <div style={{ ...S.secHdr, fontSize: 15, padding: '10px 0' }}>
-            RESUMEN CUADRE DE CAJA
-            <div style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', display: 'flex', gap: 6 }}>
-              <button onClick={() => generarCorteCajaPDF(pagosFiltrados, [], fecha, fecha, 0, cajeroLabel)}
+            RESUMEN CUADRE DE CAJA {sectorFilter !== 'Todos' ? `(${sectorFilter.toUpperCase()})` : ''}
+            <div style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', display: 'flex', gap: 6, alignItems: 'center' }}>
+              <button onClick={() => generarReporteExtraSector('Comercial')} style={{ background: '#0f766e', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }} title="Reporte Extra PDF solo Comerciales">PDF Comerciales</button>
+              <button onClick={() => generarReporteExtraSector('Residencial')} style={{ background: '#1d4ed8', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }} title="Reporte Extra PDF solo Residenciales">PDF Residenciales</button>
+              <button onClick={() => generarReporteExtraSector('Industrial')} style={{ background: '#b45309', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 8px', fontSize: 11, fontWeight: 700, cursor: 'pointer' }} title="Reporte Extra PDF solo Industriales">PDF Industriales</button>
+              <button onClick={() => generarCorteCajaPDF(pagosFiltrados, contribuyentes, fecha, fecha, 0, sectorFilter !== 'Todos' ? `${cajeroLabel} (${sectorFilter})` : cajeroLabel)}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16 }} title="Imprimir PDF">🖨</button>
               <button onClick={() => generarCorteCajaExcel(pagosFiltrados, cajeroLabel, fecha, fecha)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 16 }} title="Descargar Excel">📊</button>
             </div>

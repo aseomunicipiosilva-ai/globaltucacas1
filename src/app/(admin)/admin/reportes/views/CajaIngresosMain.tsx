@@ -4,6 +4,7 @@ import { ChevronDown, Lock, CheckCircle, Loader2, Printer, ArrowLeft, FileSpread
 import { generarCorteCajaPDF, generarIngresoBancarioPDF } from '../generators/PdfReports';
 import { generarLibroVentas } from '../generators/LibroVentas';
 import { generarGeneralIngresosExcel } from '../generators/ExcelGeneralIngresos';
+import { clasificarSectorContribuyente, SectorContribuyente } from '@/lib/clasificarContribuyente';
 
 interface Props {
   pagos: any[];
@@ -71,6 +72,7 @@ export default function CajaIngresosMain({ pagos, cajeros, isAdmin, currentUser,
   const [subTipo, setSubTipo] = useState<SubTipo>('General de Ingresos');
   const [selectedCajas, setSelectedCajas] = useState<string[]>(isAdmin ? [] : [currentUser]);
   const [tipoFilter, setTipoFilter] = useState('Todos');
+  const [sectorFilter, setSectorFilter] = useState<'Todos' | SectorContribuyente>('Todos');
   const [bancFilter, setBancFilter] = useState('');
   const [fechaInicio, setFechaInicio] = useState(today + 'T00:00');
   const [fechaFin, setFechaFin] = useState(today + 'T23:59');
@@ -104,7 +106,7 @@ export default function CajaIngresosMain({ pagos, cajeros, isAdmin, currentUser,
     setSelectedCajas(prev => prev.includes(c) ? prev.filter(x => x !== c) : [...prev, c]);
   };
 
-  const pagosFiltrados = useMemo(() => {
+  const pagosBase = useMemo(() => {
     if (!showReport) return [];
     const s = new Date(fechaInicio), e = new Date(fechaFin);
     return pagos.filter(p => {
@@ -133,6 +135,23 @@ export default function CajaIngresosMain({ pagos, cajeros, isAdmin, currentUser,
       return true;
     });
   }, [showReport, pagos, fechaInicio, fechaFin, selectedCajas, tipoFilter, bancFilter, subTipo, isAdmin, currentUser]);
+
+  const pagosFiltrados = useMemo(() => {
+    if (sectorFilter === 'Todos') return pagosBase;
+    return pagosBase.filter(p => clasificarSectorContribuyente(p.identidad, contribuyentes, p.contribuyente) === sectorFilter);
+  }, [pagosBase, sectorFilter, contribuyentes]);
+
+  const generarReporteExtraSector = (sector: SectorContribuyente) => {
+    const subPagos = pagosBase.filter(p => clasificarSectorContribuyente(p.identidad, contribuyentes, p.contribuyente) === sector);
+    if (subPagos.length === 0) {
+      alert(`No hay pagos registrados en el sector ${sector} para el período seleccionado.`);
+      return;
+    }
+    const fIni = fechaInicio.split('T')[0];
+    const fFin = fechaFin.split('T')[0];
+    generarCorteCajaPDF(subPagos, contribuyentes, fIni, fFin, tcmmv, `${cajeroLabel} (${sector})`);
+  };
+
   const debitos = pagosFiltrados.filter(p => isDebito(p));
   const transferencias = pagosFiltrados.filter(p => !isDebito(p));
   const totalDebito = debitos.reduce((s, p) => s + (parseFloat(p.monto) || 0), 0);
@@ -367,6 +386,18 @@ export default function CajaIngresosMain({ pagos, cajeros, isAdmin, currentUser,
 
           {subTipo !== 'Resumen Libro de Ventas' && (
             <div style={S.fw}>
+              <span style={S.fl}>Sector / Tipo Usuario</span>
+              <select value={sectorFilter} onChange={e => setSectorFilter(e.target.value as any)} style={S.fi}>
+                <option value="Todos">Todos</option>
+                <option value="Comercial">Comerciales</option>
+                <option value="Residencial">Residenciales</option>
+                <option value="Industrial">Industriales</option>
+              </select>
+            </div>
+          )}
+
+          {subTipo !== 'Resumen Libro de Ventas' && (
+            <div style={S.fw}>
               <span style={S.fl}>Rango de Fechas</span>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                 <input type="datetime-local" value={fechaInicio} onChange={e => setFechaInicio(e.target.value)} style={{ ...S.fi, fontSize: 11 }} />
@@ -390,6 +421,14 @@ export default function CajaIngresosMain({ pagos, cajeros, isAdmin, currentUser,
             >
               <FileSpreadsheet size={14} /> Descargar Excel
             </button>
+          )}
+
+          {subTipo !== 'Resumen Libro de Ventas' && (
+            <div style={{ display: 'inline-flex', gap: 6, alignSelf: 'flex-end' }}>
+              <button onClick={() => generarReporteExtraSector('Comercial')} disabled={loading} style={{ background: '#0f766e', color: '#fff', border: 'none', padding: '8px 12px', borderRadius: 6, fontWeight: 700, cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' }} title="Generar reporte extra PDF solo Comerciales">PDF Comerciales</button>
+              <button onClick={() => generarReporteExtraSector('Residencial')} disabled={loading} style={{ background: '#1d4ed8', color: '#fff', border: 'none', padding: '8px 12px', borderRadius: 6, fontWeight: 700, cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' }} title="Generar reporte extra PDF solo Residenciales">PDF Residenciales</button>
+              <button onClick={() => generarReporteExtraSector('Industrial')} disabled={loading} style={{ background: '#b45309', color: '#fff', border: 'none', padding: '8px 12px', borderRadius: 6, fontWeight: 700, cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' }} title="Generar reporte extra PDF solo Industriales">PDF Industriales</button>
+            </div>
           )}
 
           <button
