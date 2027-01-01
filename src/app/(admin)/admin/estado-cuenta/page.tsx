@@ -6,6 +6,7 @@ import { useAppContext } from '@/store/AppContext';
 import { supabase } from '@/lib/supabase';
 import { logAudit } from '@/lib/audit';
 import tarifasData from '@/data/tarifas.json';
+import { ordenanzaData } from '@/data/ordenanza';
 import { ReciboImprimible, resolverInmuebleYDireccionPorReferencias } from '@/components/ReciboImprimible';
 
 export default function EstadoCuentaPage() {
@@ -1032,7 +1033,21 @@ export default function EstadoCuentaPage() {
       const actividad = inm.actividad_principal;
       const clasificacion = inm.clasificacion || 'A';
 
-      const tarifasPorActividad = (tarifasData as any)[actividad];
+      const actOrd = ordenanzaData.actividadesComerciales.find(
+        (x) => x.label.toLowerCase() === String(actividad || '').trim().toLowerCase()
+      );
+      const tarifasPorActividad = actOrd
+        ? {
+            A: actOrd.factores[0],
+            B: actOrd.factores[1],
+            C: actOrd.factores[2],
+            D: actOrd.factores[3],
+            I: actOrd.factores[0],
+            II: actOrd.factores[1],
+            III: actOrd.factores[2],
+            IV: actOrd.factores[3],
+          }
+        : (tarifasData as any)[actividad];
 
       if (!tarifasPorActividad) {
         if (!noConfigurados.includes(actividad)) noConfigurados.push(actividad);

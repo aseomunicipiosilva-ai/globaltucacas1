@@ -460,3 +460,194 @@ export async function aplicarAjusteTarifarioEnero2027(supabase: SupabaseClient, 
 
   return { skipped: false, aplicado: true, actualizados: updates.length, fecha: fechaIso };
 }
+
+export async function ejecutarCorteCompletoEnero2027(supabase: SupabaseClient) {
+  if (Date.now() < CUTOVER_ENERO_2027_UTC_MS) {
+    return { skipped: true, reason: 'Aún no son las 12:00 AM VET del 01/01/2027' };
+  }
+
+  const { data: doneRow } = await supabase
+    .from('sistema_config')
+    .select('valor')
+    .eq('id', 'corte_completo_enero_2027')
+    .maybeSingle();
+
+  if (doneRow?.valor?.completado === true) {
+    return { skipped: true, alreadyCompleted: true };
+  }
+
+  const resAjuste = await aplicarAjusteTarifarioEnero2027(supabase);
+
+  const periodoKey = '01-2027';
+  const prevPeriodoKey = '12-2026';
+  const emisionDate = '2027-01-01';
+  const vencimientoDate = '2027-01-30';
+
+  let tcmmv = 0;
+  try {
+    const res = await fetch('https://ve.dolarapi.com/v1/euros/oficial', { cache: 'no-store' });
+    if (res.ok) {
+      const d = await res.json();
+      tcmmv = Number(d?.promedio || 0);
+    }
+  } catch {}
+  if (!tcmmv || tcmmv <= 0) {
+    const { data: bcvRow } = await supabase
+      .from('sistema_config')
+      .select('valor')
+      .eq('id', 'tasa_bcv_semanal')
+      .maybeSingle();
+    tcmmv = parseFloat(String(bcvRow?.valor || '1014.43')) || 1014.43;
+  }
+
+  const { data: inmuebles, error: inmErr } = await supabase
+    .from('inmuebles')
+    .select('id, identidad, contribuyente, cod_cont, inmueble, mmv_mes, cant_inmuebles, deuda_mmv')
+    .eq('estado', 'Activo')
+    .gt('mmv_mes', 0);
+  if (inmErr) throw inmErr;
+
+  const { data: existentesNuevo } = await supabase
+    .from('facturas')
+    .select('referencia, identidad')
+    .like('referencia', `%-${periodoKey}`);
+  const { data: existentesViejo } = await supabase
+    .from('facturas')
+    .select('referencia, identidad')
+    .like('referencia', `CM-C-%-${periodoKey}`)
+    .not('estado', 'eq', 'Pagado');
+  const identidadesConFacturaVieja = new Set((existentesViejo || []).map((e: any) => e.identidad));
+
+  const inmueblesXidentidad: Record<string, number> = {};
+  (inmuebles || []).forEach((inm: any) => {
+    if ((inm.inmueble || inm.cod_cont) && parseFloat(inm.mmv_mes) > 0) {
+      inmueblesXidentidad[inm.identidad] = (inmueblesXidentidad[inm.identidad] || 0) + 1;
+    }
+  });
+
+  const { data: prevFacturas } = await supabase
+    .from('facturas')
+    .select('identidad, referencia')
+    .like('referencia', `%-${prevPeriodoKey}`);
+  const prevRefsById: Record<string, string[]> = {};
+  (prevFacturas || []).forEach((pf: any) => {
+    if (!pf.identidad || !pf.referencia) return;
+    prevRefsById[pf.identidad] = prevRefsById[pf.identidad] || [];
+    prevRefsById[pf.identidad].push(pf.referencia);
+  });
+
+  const consolidadosRefMap: Record<string, string> = {};
+  Object.entries(inmueblesXidentidad).forEach(([id, count]) => {
+    if (count > 1 && prevRefsById[id] && prevRefsById[id].length === 1) {
+      consolidadosRefMap[id] = prevRefsById[id][0].replace(`-${prevPeriodoKey}`, `-${periodoKey}`);
+    }
+  });
+
+  const refsExistentes = new Set((existentesNuevo || []).map((e: any) => e.referencia));
+  const consolidadosAcum: Record<string, { referencia: string; identidad: string; contribuyente: string; monto: number }> = {};
+  const facturasNuevas: any[] = [];
+  const inmueblesAActualizar: { id: number; nuevaDeudaMmv: number }[] = [];
+
+  for (const inm of inmuebles || []) {
+    if (!inm.inmueble && !inm.cod_cont) continue;
+    const cant = parseFloat(inm.cant_inmuebles) || 1;
+    const mmv = parseFloat(inm.mmv_mes) || 0;
+    if (mmv <= 0) continue;
+    const deudaAgregadaBs = parseFloat((cant * mmv * tcmmv).toFixed(2));
+    const nuevaDeudaMmv = (parseFloat(inm.deuda_mmv) || 0) + cant * mmv;
+
+    if (consolidadosRefMap[inm.identidad]) {
+      const refCons = consolidadosRefMap[inm.identidad];
+      if (refsExistentes.has(refCons)) continue;
+      if (!consolidadosAcum[inm.identidad]) {
+        consolidadosAcum[inm.identidad] = {
+          referencia: refCons,
+          identidad: inm.identidad,
+          contribuyente: inm.contribuyente,
+          monto: 0,
+        };
+      }
+      consolidadosAcum[inm.identidad].monto = parseFloat(
+        (consolidadosAcum[inm.identidad].monto + deudaAgregadaBs).toFixed(2)
+      );
+      inmueblesAActualizar.push({ id: inm.id, nuevaDeudaMmv });
+      continue;
+    }
+
+    const inmLabel = (inm.inmueble || '').trim();
+    const esGenerico = !inmLabel || /^(principal|inmueble\s*\d*|local\s*\d*)$/i.test(inmLabel);
+    let refFactura = `CM-${inmLabel}-${periodoKey}`;
+    if (esGenerico) {
+      const baseCod = (inm.cod_cont || inm.identidad || String(inm.id)).replace(/\s+/g, '');
+      const esMulti = (inmueblesXidentidad[inm.identidad] || 0) > 1;
+      refFactura =
+        esMulti && inmLabel
+          ? `CM-${baseCod}-${inmLabel.replace(/\s+/g, '')}-${periodoKey}`
+          : `CM-${baseCod}-${periodoKey}`;
+    }
+
+    if (refsExistentes.has(refFactura)) continue;
+    if ((inmueblesXidentidad[inm.identidad] || 0) === 1 && identidadesConFacturaVieja.has(inm.identidad)) continue;
+
+    facturasNuevas.push({
+      referencia: refFactura,
+      identidad: inm.identidad,
+      contribuyente: inm.contribuyente,
+      monto: deudaAgregadaBs,
+      estado: 'Pendiente',
+      emision: emisionDate,
+      vencimiento: vencimientoDate,
+    });
+    refsExistentes.add(refFactura);
+    inmueblesAActualizar.push({ id: inm.id, nuevaDeudaMmv });
+  }
+
+  Object.values(consolidadosAcum).forEach((c) => {
+    if (c.monto > 0 && !refsExistentes.has(c.referencia)) {
+      facturasNuevas.push({
+        referencia: c.referencia,
+        identidad: c.identidad,
+        contribuyente: c.contribuyente,
+        monto: c.monto,
+        estado: 'Pendiente',
+        emision: emisionDate,
+        vencimiento: vencimientoDate,
+      });
+      refsExistentes.add(c.referencia);
+    }
+  });
+
+  if (facturasNuevas.length > 0) {
+    const { error: upErr } = await supabase
+      .from('facturas')
+      .upsert(facturasNuevas, { onConflict: 'referencia', ignoreDuplicates: true });
+    if (upErr) throw upErr;
+    await Promise.all(
+      inmueblesAActualizar.map((u) =>
+        supabase.from('inmuebles').update({ deuda_mmv: u.nuevaDeudaMmv }).eq('id', u.id)
+      )
+    );
+  }
+
+  const { count: total012027 } = await supabase
+    .from('facturas')
+    .select('id', { count: 'exact', head: true })
+    .like('referencia', `%-${periodoKey}`);
+
+  if ((total012027 || 0) > 0) {
+    await supabase.from('sistema_config').upsert(
+      {
+        id: 'corte_completo_enero_2027',
+        valor: {
+          completado: true,
+          fecha: new Date().toISOString(),
+          emitidasAhora: facturasNuevas.length,
+          total012027,
+        },
+      },
+      { onConflict: 'id' }
+    );
+  }
+
+  return { skipped: false, resAjuste, emitidasAhora: facturasNuevas.length, total012027 };
+}

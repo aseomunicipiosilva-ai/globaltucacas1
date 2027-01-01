@@ -18,10 +18,15 @@ export async function GET(request: Request) {
   const testSecret = searchParams.get('secret');
   const simDateStr = searchParams.get('simDate'); // ej: 2026-09-30
 
-  // Auth: Bearer token O secret de prueba en query param
+  // Auth: Bearer token O secret de prueba en query param (o Vercel Cron cuando CRON_SECRET no está definido)
   const authHeader = request.headers.get('authorization');
+  const userAgent = (request.headers.get('user-agent') || '').toLowerCase();
+  const isVercelCron = request.headers.get('x-vercel-cron') === '1' || userAgent.includes('vercel-cron');
   const cronSecret = process.env.CRON_SECRET || 'test-billing-2026';
-  const isAuthorized = authHeader === `Bearer ${cronSecret}` || testSecret === cronSecret;
+  const isAuthorized =
+    authHeader === `Bearer ${cronSecret}` ||
+    testSecret === cronSecret ||
+    (!process.env.CRON_SECRET && isVercelCron);
 
   if (!isAuthorized) {
     return new Response('Unauthorized', { status: 401 });
@@ -31,17 +36,26 @@ export async function GET(request: Request) {
   // Considerar zona horaria de Venezuela (UTC-4) si corre en servidor UTC
   const ahoraUtc = new Date();
   const ahoraVET = new Date(ahoraUtc.getTime() - (4 * 60 * 60 * 1000));
-  const hoy = simDateStr ? new Date(simDateStr + 'T12:00:00') : ahoraVET;
-  const lastDayOfMonth = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 0).getDate();
+  const vetYear = simDateStr ? new Date(simDateStr + 'T12:00:00Z').getUTCFullYear() : ahoraVET.getUTCFullYear();
+  const vetMonth = simDateStr ? new Date(simDateStr + 'T12:00:00Z').getUTCMonth() : ahoraVET.getUTCMonth();
+  const vetDay = simDateStr ? new Date(simDateStr + 'T12:00:00Z').getUTCDate() : ahoraVET.getUTCDate();
+  const lastDayOfMonth = new Date(Date.UTC(vetYear, vetMonth + 1, 0)).getUTCDate();
   const diaFacturacion = Math.min(30, lastDayOfMonth);
 
   // Permitir correr en los últimos 2 días del mes o día 1 si no se ha emitido
-  const esFinDeMes = hoy.getDate() >= diaFacturacion || hoy.getDate() === 1;
+  const esFinDeMes = vetDay >= diaFacturacion || vetDay === 1;
 
   if (!testMode && !esFinDeMes) {
     return NextResponse.json({
       skipped: true,
-      reason: `Hoy es día ${hoy.getDate()}, el día de emisión de recibos es a fin de mes (${diaFacturacion}). No se procesó.`
+      reason: `Hoy es día ${vetDay}, el día de emisión de recibos es a fin de mes (${diaFacturacion}). No se procesó.`
+    });
+  }
+
+  if (!testMode && ahoraUtc.getTime() < CUTOVER_ENERO_2027_UTC_MS) {
+    return NextResponse.json({
+      skipped: true,
+      reason: 'Corte de Enero 2027 bloqueado hasta las 12:00:00 AM hora de Venezuela (01/01/2027).'
     });
   }
 
@@ -69,18 +83,17 @@ export async function GET(request: Request) {
       tcmmv = parseFloat(String(bcvRow?.valor || '1014.43')) || 1014.43;
     }
 
-    // Si corre el día 1 del mes (00:05 VET = 04:05 UTC) → genera recibos de ESE MISMO mes.
+    // Si corre el día 1 del mes (00:00 VET = 04:00 UTC) → genera recibos de ESE MISMO mes.
     // Si corre al cierre del mes anterior (días 28-31) → genera recibos del MES SIGUIENTE.
-    const ahora = hoy;
-    const mesFacturacionDate = ahora.getDate() === 1
-      ? new Date(ahora.getFullYear(), ahora.getMonth(), 1)
-      : new Date(ahora.getFullYear(), ahora.getMonth() + 1, 1);
-    const mesMM = String(mesFacturacionDate.getMonth() + 1).padStart(2, '0');
-    const mesYYYY = String(mesFacturacionDate.getFullYear());
-    const periodoKey = `${mesMM}-${mesYYYY}`; // ej: 10-2026
-    const mesFacturado = mesFacturacionDate.toLocaleString('es-VE', { month: 'long', year: 'numeric' });
-    const emisionDate = new Date(mesFacturacionDate.getFullYear(), mesFacturacionDate.getMonth(), 1).toISOString().split('T')[0];
-    const vencimientoDate = new Date(mesFacturacionDate.getFullYear(), mesFacturacionDate.getMonth(), 30).toISOString().split('T')[0];
+    const mesFacturacionDate = vetDay === 1
+      ? new Date(Date.UTC(vetYear, vetMonth, 1))
+      : new Date(Date.UTC(vetYear, vetMonth + 1, 1));
+    const mesMM = String(mesFacturacionDate.getUTCMonth() + 1).padStart(2, '0');
+    const mesYYYY = String(mesFacturacionDate.getUTCFullYear());
+    const periodoKey = `${mesMM}-${mesYYYY}`; // ej: 01-2027
+    const mesFacturado = mesFacturacionDate.toLocaleString('es-VE', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const emisionDate = new Date(Date.UTC(mesFacturacionDate.getUTCFullYear(), mesFacturacionDate.getUTCMonth(), 1)).toISOString().split('T')[0];
+    const vencimientoDate = new Date(Date.UTC(mesFacturacionDate.getUTCFullYear(), mesFacturacionDate.getUTCMonth(), 30)).toISOString().split('T')[0];
     const modoTexto = testMode ? ' [MODO PRUEBA]' : '';
 
     // ── PASO 1: Obtener todos los inmuebles activos de una sola vez ──
@@ -234,6 +247,12 @@ export async function GET(request: Request) {
     const omitidos = todasLasRefs.length - facturasNuevas.length;
 
     if (facturasNuevas.length === 0) {
+      if (!testMode && periodoKey === '01-2027') {
+        await supabase.from('sistema_config').upsert(
+          { id: 'corte_completo_enero_2027', valor: { completado: true, fecha: new Date().toISOString(), origen: 'vercel-cron' } },
+          { onConflict: 'id' }
+        );
+      }
       return NextResponse.json({
         success: true,
         message: `Todas las recibos de ${mesFacturado} ya existían.${modoTexto}`,
@@ -258,6 +277,13 @@ export async function GET(request: Request) {
         supabase.from('inmuebles').update({ deuda_mmv: nuevaDeudaMmv }).eq('id', id)
       )
     );
+
+    if (!testMode && periodoKey === '01-2027') {
+      await supabase.from('sistema_config').upsert(
+        { id: 'corte_completo_enero_2027', valor: { completado: true, fecha: new Date().toISOString(), origen: 'vercel-cron' } },
+        { onConflict: 'id' }
+      );
+    }
 
     const montoTotal = facturasNuevas.reduce((s: number, f: any) => s + f.monto, 0);
 

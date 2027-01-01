@@ -2,6 +2,7 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { supabase } from '@/lib/supabase';
 import { ordenanzaData } from '@/data/ordenanza';
+import { ACTIVIDADES_COMERCIALES_2027, CUTOVER_ENERO_2027_UTC_MS } from '@/lib/ajusteTarifarioEnero2027';
 
 type AppState = {
   inmuebles: any[];
@@ -144,7 +145,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (dbConfig) {
         const ordenanza = dbConfig.find(c => c.id === 'tarifas_ordenanza');
         if (ordenanza && ordenanza.valor) {
-          setOrdenanzasConfig({ ...ordenanzaData, ...ordenanza.valor });
+          const es2027 = Date.now() >= CUTOVER_ENERO_2027_UTC_MS;
+          const tiene2027EnDb = Array.isArray(ordenanza.valor.actividadesComerciales) &&
+            ordenanza.valor.actividadesComerciales.some((a: any) => a?.label === 'Marinas Privadas');
+          setOrdenanzasConfig({
+            ...ordenanzaData,
+            ...ordenanza.valor,
+            ...(es2027 && !tiene2027EnDb ? { actividadesComerciales: ACTIVIDADES_COMERCIALES_2027 } : {}),
+          });
         }
         
         const manual = dbConfig.find(c => c.id === 'tasa_bcv_manual');

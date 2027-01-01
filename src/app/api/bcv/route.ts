@@ -3,6 +3,10 @@ import { NextResponse } from 'next/server';
 import { revalidateTag } from 'next/cache';
 import * as cheerio from 'cheerio';
 import https from 'https';
+import { createClient } from '@supabase/supabase-js';
+import { CUTOVER_ENERO_2027_UTC_MS, ejecutarCorteCompletoEnero2027 } from '@/lib/ajusteTarifarioEnero2027';
+
+let corte2027VerificadoEnMemoria = false;
 
 function parseVenezuelanRate(raw: any): number {
   if (!raw) return 0;
@@ -29,6 +33,23 @@ function parseVenezuelanRate(raw: any): number {
 
 
 export async function GET(request: Request) {
+  if (!corte2027VerificadoEnMemoria && Date.now() >= CUTOVER_ENERO_2027_UTC_MS) {
+    try {
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      if (supabaseUrl && supabaseKey) {
+        const sb = createClient(supabaseUrl, supabaseKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const resCorte = await ejecutarCorteCompletoEnero2027(sb);
+        if (!resCorte.skipped || (resCorte as any).alreadyCompleted) {
+          corte2027VerificadoEnMemoria = true;
+        }
+      }
+    } catch (err) {
+      console.error('[BCV Fallback Corte 2027] Error:', err);
+    }
+  }
   const { searchParams } = new URL(request.url);
   const sync = searchParams.get('sync') === 'true';
 

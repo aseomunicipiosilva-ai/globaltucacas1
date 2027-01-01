@@ -1,4 +1,5 @@
 // src/lib/aseo.ts
+import { ordenanzaData } from '@/data/ordenanza';
 
 export type TipoUsuario = 'residencial' | 'comercial' | 'industrial' | 'institucional';
 export type ClasificadorResidencial = 'I' | 'II' | 'III' | 'IV';
@@ -14,17 +15,39 @@ export const TARIFAS_RESIDENCIALES: Record<ClasificadorResidencial, number> = {
 
 // TABLA 2: Tarifas Comerciales, Institucionales e Industriales (Ejemplo)
 // La estructura es { 'Actividad': { 'I': tarifa, 'II': tarifa, 'III': tarifa, 'IV': tarifa } }
-export const TARIFAS_COMERCIALES: Record<string, Record<NivelArea, number>> = {
-  'Academias varias Privadas': { 'I': 10.00, 'II': 15.00, 'III': 20.00, 'IV': 50.00 },
-  'Colegios Privados': { 'I': 20.00, 'II': 30.00, 'III': 40.00, 'IV': 150.00 },
-  'Centro comercial': { 'I': 228.00, 'II': 400.00, 'III': 500.00, 'IV': 800.00 },
-  'Clínica': { 'I': 50.00, 'II': 60.00, 'III': 100.00, 'IV': 150.00 },
-  'Automercado (Hipermercado)': { 'I': 50.00, 'II': 150.00, 'III': 300.00, 'IV': 700.00 },
-  'Supermercados y Bodegones': { 'I': 30.00, 'II': 70.00, 'III': 120.00, 'IV': 180.00 },
-  'Bar-restaurant': { 'I': 30.00, 'II': 50.00, 'III': 80.00, 'IV': 150.00 },
-  // ... más actividades pueden ser añadidas
-  'default': { 'I': 10.00, 'II': 15.00, 'III': 20.00, 'IV': 50.00 }
+const buildTarifasComerciales = (): Record<string, Record<NivelArea, number>> => {
+  const map: Record<string, Record<NivelArea, number>> = {
+    default: { 'I': 10.00, 'II': 15.00, 'III': 20.00, 'IV': 50.00 },
+  };
+  for (const act of ordenanzaData.actividadesComerciales) {
+    map[act.label] = {
+      'I': act.factores[0],
+      'II': act.factores[1],
+      'III': act.factores[2],
+      'IV': act.factores[3],
+    };
+  }
+  return map;
 };
+
+export const TARIFAS_COMERCIALES: Record<string, Record<NivelArea, number>> = new Proxy(
+  {} as Record<string, Record<NivelArea, number>>,
+  {
+    get(_target, prop) {
+      if (typeof prop !== 'string') return undefined;
+      return buildTarifasComerciales()[prop];
+    },
+    ownKeys() {
+      return Object.keys(buildTarifasComerciales());
+    },
+    getOwnPropertyDescriptor(_target, prop) {
+      if (typeof prop !== 'string') return undefined;
+      const map = buildTarifasComerciales();
+      if (!(prop in map)) return undefined;
+      return { enumerable: true, configurable: true, value: map[prop] };
+    },
+  }
+);
 
 export interface DeudaMensual {
   mes: number; // 1-12
