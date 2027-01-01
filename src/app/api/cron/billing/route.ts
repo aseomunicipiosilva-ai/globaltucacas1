@@ -1,5 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import {
+  aplicarAjusteTarifarioEnero2027,
+  CUTOVER_ENERO_2027_UTC_MS,
+} from '@/lib/ajusteTarifarioEnero2027';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 // Service role key bypasses RLS — necesario para inserts server-side
@@ -42,11 +46,28 @@ export async function GET(request: Request) {
   }
 
   try {
-    // Obtener tasa TCMMV (EUR oficial)
-    const eurRes = await fetch('https://ve.dolarapi.com/v1/euros/oficial', { cache: 'no-store' });
-    if (!eurRes.ok) throw new Error('Error obteniendo tasa EUR/BCV');
-    const eurData = await eurRes.json();
-    const tcmmv: number = eurData.promedio;
+    let ajusteRes: any = null;
+    if (!testMode && ahoraUtc.getTime() >= CUTOVER_ENERO_2027_UTC_MS) {
+      ajusteRes = await aplicarAjusteTarifarioEnero2027(supabase);
+    }
+
+    // Obtener tasa TCMMV (EUR oficial) con respaldo en sistema_config
+    let tcmmv = 0;
+    try {
+      const eurRes = await fetch('https://ve.dolarapi.com/v1/euros/oficial', { cache: 'no-store' });
+      if (eurRes.ok) {
+        const eurData = await eurRes.json();
+        tcmmv = Number(eurData?.promedio || 0);
+      }
+    } catch {}
+    if (!tcmmv || tcmmv <= 0) {
+      const { data: bcvRow } = await supabase
+        .from('sistema_config')
+        .select('valor')
+        .eq('id', 'tasa_bcv_semanal')
+        .maybeSingle();
+      tcmmv = parseFloat(String(bcvRow?.valor || '1014.43')) || 1014.43;
+    }
 
     // Si corre el día 1 del mes (00:05 VET = 04:05 UTC) → genera recibos de ESE MISMO mes.
     // Si corre al cierre del mes anterior (días 28-31) → genera recibos del MES SIGUIENTE.
@@ -66,6 +87,7 @@ export async function GET(request: Request) {
     const { data: inmuebles, error: inmueblesError } = await supabase
       .from('inmuebles')
       .select('id, identidad, contribuyente, cod_cont, inmueble, mmv_mes, cant_inmuebles, deuda_mmv')
+      .eq('estado', 'Activo')
       .gt('mmv_mes', 0);
 
     if (inmueblesError) throw inmueblesError;
@@ -260,6 +282,7 @@ export async function GET(request: Request) {
       montoTotal,
       periodo: periodoKey,
       tasa_tcmmv: tcmmv,
+      ajuste_tarifario: ajusteRes,
       test_mode: testMode,
       sim_date: simDateStr || null
     });
